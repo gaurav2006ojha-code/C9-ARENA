@@ -24,7 +24,7 @@ export function openC9Survival(onClose = () => {}) {
     <div class="c9-hud" hidden><div class="c9-stats"><span>PLAYER <b data-stat="player"></b></span><span>HEALTH <b data-stat="health"></b><progress data-health max="100" value="100" aria-label="Player health"></progress></span><span data-stat="damage" role="status"></span><span>MOVE <b data-stat="movement"></b></span><span>WEAPON <b data-stat="weapon"></b></span><span>AMMO <b data-stat="ammo"></b></span><span>PLAYERS LEFT <b data-stat="bots"></b></span><span>ELIMINATIONS <b data-stat="kills"></b></span><span>TIME <b data-stat="time"></b></span><span>ZONE <b data-stat="zone"></b></span><span data-stat="target"></span></div><div class="c9-map-wrap"><svg class="c9-map" viewBox="0 0 200 200" role="img" aria-label="Minimap: cyan player, red bots, yellow loot, white safe zone"></svg><small>YOU · BOTS · LOOT · ZONE</small></div><div class="c9-hud-actions"><button data-action="inventory">INVENTORY</button><button data-action="pause">PAUSE</button></div></div>
     <div class="c9-full-map" hidden aria-label="Full map"><div class="c9-full-map-card"><div class="c9-full-map-heading"><strong>ISLAND MAP</strong><button data-action="map" aria-label="Close map">CLOSE · M</button></div><svg class="c9-full-map-svg" viewBox="0 0 200 200" role="img" aria-label="Map showing player, living bots, loot, and safe zones"></svg><div class="c9-map-legend"><span class="c9-legend-player">● YOU</span><span class="c9-legend-bot">● BOTS</span><span class="c9-legend-loot">● LOOT</span><span>◯ CURRENT ZONE</span><span class="c9-legend-next">◯ NEXT ZONE</span></div><p class="c9-map-status" role="status"></p></div></div>
     <div class="c9-crosshair" hidden aria-hidden="true">+</div><div class="c9-pickup" hidden role="status"></div>
-    <div class="c9-touch" hidden aria-label="Touch controls"><div class="c9-joystick" data-joystick aria-label="Move joystick"><span></span></div><div class="c9-actions"><button data-control="jump">JUMP</button><button data-control="sprint">SPRINT</button><button data-control="aim">AIM</button><button data-control="reload">RELOAD</button><button data-control="pickup">PICK UP</button><button data-control="drop">DROP</button><button data-control="melee">MELEE</button><button data-control="shoot">FIRE</button></div></div><div class="c9-panel" data-panel></div>`
+    <div class="c9-touch" hidden aria-label="Touch controls"><div class="c9-orientation">Rotate your device for landscape play</div><div class="c9-joystick" data-joystick aria-label="Move joystick"><span></span></div><div class="c9-actions"><button data-control="jump">JUMP</button><button data-control="sprint">SPRINT</button><button data-control="aim">AIM</button><button data-control="reload">RELOAD</button><button data-control="pickup">PICK UP</button><button data-control="drop">DROP</button><button data-control="melee">MELEE</button><button data-control="shoot">FIRE</button></div></div><div class="c9-panel" data-panel></div>`
   document.body.append(root)
   const container = root.querySelector('.c9-world'), panel = root.querySelector('[data-panel]')
   const hud = root.querySelector('.c9-hud'), touch = root.querySelector('.c9-touch')
@@ -35,11 +35,15 @@ export function openC9Survival(onClose = () => {}) {
   const mapButton = document.createElement('button')
   mapButton.type = 'button'; mapButton.dataset.action = 'map'; mapButton.textContent = 'MAP · M'; mapButton.setAttribute('aria-expanded', 'false')
   hud.querySelector('.c9-hud-actions').append(mapButton)
+  for (const [action, label, icon] of [['inventory', 'Inventory', '▣'], ['pause', 'Pause', 'Ⅱ'], ['map', 'Map', '◇']]) {
+    const button = hud.querySelector(`[data-action="${action}"]`)
+    button.setAttribute('aria-label', label); button.dataset.icon = icon
+  }
   const healthBar = root.querySelector('[data-health]')
   const debugButton = document.createElement('button'), debug = document.createElement('pre')
   debugButton.type = 'button'; debugButton.textContent = 'DEBUG'; debugButton.setAttribute('aria-pressed', 'false')
   debug.className = 'c9-debug'; debug.hidden = true
-  if (import.meta.env.DEV) hud.querySelector('.c9-hud-actions').append(debugButton)
+  if (import.meta.env.DEV && new URLSearchParams(location.search).has('survivalDebug')) hud.querySelector('.c9-hud-actions').append(debugButton)
   hud.append(debug)
   const matchStatus = document.createElement('span')
   hud.querySelector('.c9-stats').append(matchStatus)
