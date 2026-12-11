@@ -39,7 +39,8 @@ export function openC9Survival(onClose = () => {}) {
   const debugButton = document.createElement('button'), debug = document.createElement('pre')
   debugButton.type = 'button'; debugButton.textContent = 'DEBUG'; debugButton.setAttribute('aria-pressed', 'false')
   debug.className = 'c9-debug'; debug.hidden = true
-  hud.querySelector('.c9-hud-actions').append(debugButton); hud.append(debug)
+  if (import.meta.env.DEV) hud.querySelector('.c9-hud-actions').append(debugButton)
+  hud.append(debug)
   const matchStatus = document.createElement('span')
   hud.querySelector('.c9-stats').append(matchStatus)
   debugButton.addEventListener('click', () => { debug.hidden = !debug.hidden; debugButton.setAttribute('aria-pressed', String(!debug.hidden)) })
@@ -56,7 +57,7 @@ export function openC9Survival(onClose = () => {}) {
     audio.setMusicVolume(settings.musicVolume / 100); audio.setEffectsVolume(settings.effectsVolume / 100)
   }
   applyAudio()
-  let state = createGame(), screen = 'menu', frame = 0, last = 0, closed = false
+  let state = createGame(), screen = 'menu', frame = 0, last = 0, closed = false, lastMapUpdate = 0
   let selectedLevel = 1, worldTheme = 'forest'
   let jeep = createJeep({ x: 106, y: 100 }), vehicleSteering = 0
   let shots = 0, hits = 0, mouse = null, mouseHeld = false
@@ -66,7 +67,7 @@ export function openC9Survival(onClose = () => {}) {
   let playerRotation = 0, playerAnimation = 'idle', damageTime = 0, muzzleTime = 0
   let aimResult = null, lastShot = null, hitTime = 0
   const keys = new Set(), pointers = new Map(), queued = new Set()
-  const clearInput = () => { keys.clear(); pointers.clear(); queued.clear(); mouseHeld = false; rotating = false; pendingSlot = undefined; joystickPointer = null; lookPointer = null; stickX = 0; stickY = 0; stick.style.transform = ''; if (document.pointerLockElement === world.renderer.domElement) document.exitPointerLock() }
+  const clearInput = () => { keys.clear(); pointers.clear(); queued.clear(); touch.querySelectorAll('.is-pressed').forEach(button => button.classList.remove('is-pressed')); mouseHeld = false; rotating = false; pendingSlot = undefined; joystickPointer = null; lookPointer = null; stickX = 0; stickY = 0; stick.style.transform = ''; if (document.pointerLockElement === world.renderer.domElement) document.exitPointerLock() }
   function interactVehicle() {
     if (screen !== 'playing' || !fullMap.hidden || state.player.health <= 0) return false
     if (jeep.occupied) {
@@ -257,7 +258,7 @@ export function openC9Survival(onClose = () => {}) {
         crosshair.classList.toggle('targeted', !!target); crosshair.classList.toggle('hit', hitTime > 0)
         world.setTargetHighlight(target?.id ?? null)
         stats.target.textContent = hitTime > 0 ? 'HIT' : ''
-        renderMap()
+        if (now - lastMapUpdate >= 200) { renderMap(); lastMapUpdate = now }
         renderDebug()
         if (state.status !== 'running') finish()
       }
@@ -291,7 +292,7 @@ export function openC9Survival(onClose = () => {}) {
   function pointerdown(event) {
     if (screen !== 'playing' || !fullMap.hidden) return
     const button = event.target.closest('[data-control]')
-    if (button) { event.preventDefault(); if (button.dataset.control === 'pickup' && interactVehicle()) return; pointers.set(event.pointerId, button.dataset.control); if (['shoot', 'pickup', 'drop', 'reload'].includes(button.dataset.control)) queued.add(button.dataset.control); button.setPointerCapture(event.pointerId) }
+    if (button) { event.preventDefault(); if (button.dataset.control === 'pickup' && interactVehicle()) return; pointers.set(event.pointerId, button.dataset.control); button.classList.add('is-pressed'); if (['shoot', 'pickup', 'drop', 'reload'].includes(button.dataset.control)) queued.add(button.dataset.control); button.setPointerCapture(event.pointerId) }
     else if (event.target.closest('[data-joystick]') && joystickPointer === null) { event.preventDefault(); joystickPointer = event.pointerId; joystick.setPointerCapture(event.pointerId); updateStick(event) }
     else if (event.target === world.renderer.domElement && event.pointerType === 'touch' && lookPointer === null) { event.preventDefault(); lookPointer = event.pointerId; rotationX = event.clientX; rotationY = event.clientY; event.target.setPointerCapture(event.pointerId) }
     else if (event.target === world.renderer.domElement && event.pointerType === 'mouse' && event.button === 0) {
@@ -309,7 +310,7 @@ export function openC9Survival(onClose = () => {}) {
     }
     if (event.pointerType === 'mouse' && document.pointerLockElement !== world.renderer.domElement) mouse = { x: event.clientX, y: event.clientY }
   }
-  function pointerup(event) { pointers.delete(event.pointerId); if (event.pointerId === joystickPointer) { joystickPointer = null; stickX = 0; stickY = 0; stick.style.transform = '' } if (event.pointerId === lookPointer) lookPointer = null; if (event.pointerType === 'mouse') { if (event.button === 2 || event.type !== 'pointerup') rotating = false; if (event.button === 0 || event.type !== 'pointerup') mouseHeld = false } }
+  function pointerup(event) { const control = pointers.get(event.pointerId); pointers.delete(event.pointerId); if (control && ![...pointers.values()].includes(control)) touch.querySelector(`[data-control="${control}"]`)?.classList.remove('is-pressed'); if (event.pointerId === joystickPointer) { joystickPointer = null; stickX = 0; stickY = 0; stick.style.transform = '' } if (event.pointerId === lookPointer) lookPointer = null; if (event.pointerType === 'mouse') { if (event.button === 2 || event.type !== 'pointerup') rotating = false; if (event.button === 0 || event.type !== 'pointerup') mouseHeld = false } }
   function lockchange() { lockPending = false; mouseHeld = false; if (screen !== 'playing' && document.pointerLockElement === world.renderer.domElement) document.exitPointerLock() }
   function wheel(event) { if (screen === 'playing' && event.target === world.renderer.domElement) { event.preventDefault(); cameraDistance = Math.max(5, Math.min(20, cameraDistance + event.deltaY * 0.01)) } }
   function contextmenu(event) { if (event.target === world.renderer.domElement) event.preventDefault() }
@@ -339,11 +340,13 @@ export function openC9Survival(onClose = () => {}) {
     try { settings = updateC9SurvivalSettings({ [key]: event.target.type === 'checkbox' ? event.target.checked : Number(event.target.value) }); applyAudio() } catch (error) { console.error(error) }
   }
   const resize = () => world.resize()
+  const resizeObserver = typeof ResizeObserver !== 'undefined' ? new ResizeObserver(resize) : null
+  resizeObserver?.observe(container)
   const blur = () => { if (screen === 'playing') pause(); else clearInput() }
   const visibility = () => { if (document.hidden) blur() }
   function close() {
     if (closed) return
-    closed = true; cancelAnimationFrame(frame); clearInput()
+    closed = true; cancelAnimationFrame(frame); resizeObserver?.disconnect(); clearInput()
     window.removeEventListener('keydown', keydown); window.removeEventListener('keyup', keyup); window.removeEventListener('resize', resize); window.removeEventListener('blur', blur); document.removeEventListener('visibilitychange', visibility); document.removeEventListener('pointerlockchange', lockchange); document.removeEventListener('pointerlockerror', lockchange)
     root.removeEventListener('click', click); root.removeEventListener('input', change); root.removeEventListener('pointerdown', pointerdown); root.removeEventListener('pointermove', pointermove); root.removeEventListener('pointerup', pointerup); root.removeEventListener('pointercancel', pointerup); root.removeEventListener('lostpointercapture', pointerup); root.removeEventListener('wheel', wheel); root.removeEventListener('contextmenu', contextmenu)
     gsap.killTweensOf(panel); audio.destroy(); world.dispose(); root.remove(); previous?.focus?.(); onClose()

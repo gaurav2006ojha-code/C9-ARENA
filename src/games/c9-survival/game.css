@@ -13,3 +13,91 @@
 .c9-levels button { display: grid; gap: .3rem; text-align: left; }
 .c9-levels button small { display: block; opacity: .8; }
 .c9-levels button:disabled { opacity: .5; cursor: not-allowed; }
+
+@media (max-width: 600px), (max-width: 1024px) and (pointer: coarse), (max-height: 500px) and (pointer: coarse) {
+  .c9-survival .c9-header {
+    top: env(safe-area-inset-top, 0px);
+    left: env(safe-area-inset-left, 0px);
+    right: env(safe-area-inset-right, 0px);
+    padding: .25rem .5rem;
+  }
+  .c9-survival .c9-header button { min-width: 44px; min-height: 44px; }
+  .c9-survival .c9-hud {
+    top: calc(env(safe-area-inset-top, 0px) + 52px);
+    left: calc(env(safe-area-inset-left, 0px) + .5rem);
+    right: calc(env(safe-area-inset-right, 0px) + .5rem);
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto;
+    align-items: start;
+    gap: .3rem;
+    pointer-events: none;
+  }
+  .c9-survival .c9-stats {
+    min-width: 0;
+    max-height: 22vh;
+    overflow: auto;
+    gap: .2rem .4rem;
+    font-size: .65rem;
+    pointer-events: auto;
+  }
+  .c9-survival .c9-map { width: 64px; height: 64px; }
+  .c9-survival .c9-map-wrap { font-size: .45rem; }
+  .c9-survival .c9-map-wrap small { display: none; }
+  .c9-survival .c9-hud-actions {
+    grid-column: 1 / -1;
+    flex-wrap: wrap;
+    gap: .25rem;
+    pointer-events: auto;
+  }
+  .c9-survival .c9-hud-actions button {
+    min-height: 44px;
+    padding: .3rem .45rem;
+    font-size: .65rem;
+  }
+  .c9-survival .c9-touch {
+    left: calc(env(safe-area-inset-left, 0px) + .5rem);
+    right: calc(env(safe-area-inset-right, 0px) + .5rem);
+    bottom: calc(env(safe-area-inset-bottom, 0px) + .5rem);
+    align-items: end;
+    pointer-events: none;
+  }
+  .c9-survival .c9-joystick { width: 88px; height: 88px; pointer-events: auto; }
+  .c9-survival .c9-actions {
+    display: grid;
+    grid-template-columns: repeat(4, minmax(44px, 1fr));
+    gap: .25rem;
+    max-width: min(60%, 240px);
+    pointer-events: auto;
+  }
+  .c9-survival .c9-actions button {
+    min-width: 44px;
+    min-height: 44px;
+    padding: .2rem;
+    font-size: .6rem;
+  }
+  .c9-survival .c9-touch button:active,
+  .c9-survival .c9-touch button.is-pressed,
+  .c9-survival .c9-hud-actions button:active,
+  .c9-survival .c9-hud-actions button[aria-pressed="true"],
+  .c9-survival .c9-hud-actions button[aria-expanded="true"] {
+    background: #4ff;
+    color: #102631;
+  }
+  .c9-survival .c9-joystick:active { background: #20505ddd; }
+  .c9-survival .c9-panel {
+    max-width: calc(100% - env(safe-area-inset-left, 0px) - env(safe-area-inset-right, 0px) - 1rem);
+    max-height: calc(100% - env(safe-area-inset-top, 0px) - env(safe-area-inset-bottom, 0px) - 1rem);
+    overflow-y: auto;
+  }
+  .c9-survival .c9-full-map {
+    padding: max(.5rem, env(safe-area-inset-top, 0px)) max(.5rem, env(safe-area-inset-right, 0px)) max(.5rem, env(safe-area-inset-bottom, 0px)) max(.5rem, env(safe-area-inset-left, 0px));
+  }
+  .c9-survival .c9-full-map-card { max-height: 100%; }
+}
+
+@media (orientation: landscape) and (max-height: 500px) and (max-width: 600px), (orientation: landscape) and (max-height: 500px) and (pointer: coarse) {
+  .c9-survival .c9-hud { grid-template-columns: minmax(0, 1fr) auto auto; }
+  .c9-survival .c9-stats { max-height: 18vh; }
+  .c9-survival .c9-map { width: 52px; height: 52px; }
+  .c9-survival .c9-hud-actions { grid-column: auto; max-width: 11rem; }
+}

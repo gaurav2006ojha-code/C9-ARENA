@@ -80,7 +80,8 @@ export function createWorld({ THREE, container, canvas, islandRadius = 80, theme
   scene.fog = new THREE.Fog(skyColor, radius * 2, radius * 5);
   const camera = new THREE.PerspectiveCamera(55, 1, 0.1, radius * 8 + 100);
   const renderer = new THREE.WebGLRenderer({ canvas, antialias: true });
-  renderer.setPixelRatio(Math.min(globalThis.devicePixelRatio || 1, 2));
+  const mobileGPU = globalThis.matchMedia?.('(pointer: coarse)')?.matches;
+  renderer.setPixelRatio(Math.min(globalThis.devicePixelRatio || 1, mobileGPU ? 1.5 : 2));
   if (!canvas) container.appendChild(renderer.domElement);
 
   const geometries = new Set();
