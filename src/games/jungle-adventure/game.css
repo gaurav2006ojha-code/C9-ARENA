@@ -1,0 +1,42 @@
+.jungle-quest { position: fixed; inset: 0; z-index: 1000; overflow: hidden; color: #f5f7df; background: radial-gradient(circle at 50% 30%, #315c46, #10271e 70%); font-family: system-ui, sans-serif; }
+.jungle-quest *, .jungle-quest *::before, .jungle-quest *::after { box-sizing: border-box; }
+.jungle-quest [hidden] { display: none !important; }
+.jungle-canvas { position: absolute; inset: 0; display: flex; align-items: center; justify-content: center; }
+.jungle-canvas canvas { max-width: 100%; max-height: 100%; }
+.jungle-header { position: absolute; z-index: 3; top: 0; left: 0; right: 0; display: flex; justify-content: space-between; align-items: center; padding: 18px 24px; background: linear-gradient(#10271ed9, transparent); }
+.jungle-brand { color: #d7ed9f; font-size: .85rem; font-weight: 900; letter-spacing: .12em; }
+.jungle-brand span { color: white; }
+.jungle-quest button { color: inherit; background: #294d3a; border: 1px solid #82a67b; border-radius: 9px; padding: 12px 18px; font: inherit; font-weight: 800; cursor: pointer; }
+.jungle-quest button:hover:not(:disabled) { background: #3d7050; }
+.jungle-quest button:focus-visible, .jungle-quest input:focus-visible { outline: 3px solid #ffdb77; outline-offset: 3px; }
+.jungle-quest button:disabled { opacity: .43; cursor: not-allowed; }
+.jungle-header button, .jungle-hud button { padding: 7px 12px; font-size: 1.2rem; }
+.jungle-hud { position: absolute; z-index: 2; top: 72px; left: 24px; right: 24px; display: flex; gap: 12px; align-items: center; flex-wrap: wrap; font-size: .72rem; font-weight: 800; letter-spacing: .08em; }
+.jungle-hud span { background: #10271edb; border-radius: 8px; padding: 10px 14px; }
+.jungle-hud b { color: #e7d37e; font-size: 1rem; margin-left: 5px; }
+.jungle-hud button { margin-left: auto; }
+.jungle-screen { position: absolute; z-index: 2; inset: 0; overflow: auto; display: flex; align-items: safe center; justify-content: center; padding: 90px 20px 30px; background: #07170dc9; }
+.jungle-panel { width: min(680px, 100%); margin: auto; padding: clamp(24px, 5vw, 48px); text-align: center; background: linear-gradient(145deg, #1d4431f5, #102a20f5); border: 1px solid #668c5f; border-radius: 24px; box-shadow: 0 24px 80px #0008; }
+.jungle-panel h1, .jungle-panel h2 { margin: 8px 0 16px; font-size: clamp(2rem, 6vw, 4rem); line-height: .98; letter-spacing: -.04em; }
+.jungle-panel em { color: #d6ed91; font-style: normal; }
+.jungle-panel p { color: #c3d6b8; line-height: 1.5; }
+.jungle-kicker { color: #e7cc76 !important; font-size: .7rem; font-weight: 900; letter-spacing: .2em; }
+.jungle-panel > button { display: block; width: min(320px, 100%); margin: 10px auto; }
+.jungle-quest .jungle-primary { background: #d9e987; border-color: #eaf5ad; color: #193322; }
+.jungle-quest .jungle-primary:hover:not(:disabled) { background: #edf7b5; }
+.jungle-best { margin-top: 25px; font-size: .75rem; letter-spacing: .12em; }
+.jungle-best strong { display: block; color: #f2e4a6; font-size: 1.5rem; }
+.jungle-hint { font-size: .75rem; }
+.jungle-worlds { display: grid; grid-template-columns: repeat(2, 1fr); gap: 10px; margin: 24px 0; text-align: left; }
+.jungle-worlds button { display: flex; flex-direction: column; gap: 6px; align-items: flex-start; text-align: left; }
+.jungle-worlds small, .jungle-worlds span { font-size: .65rem; letter-spacing: .1em; color: #d7e99e; }
+.jungle-levels { display: flex; flex-wrap: wrap; justify-content: center; gap: 10px; margin: 25px 0; }
+.jungle-levels button { width: 65px; height: 65px; font-size: 1.2rem; }
+.jungle-levels button small { display: block; color: #e7d37e; font-size: .6rem; }
+.jungle-setting { display: flex; align-items: center; justify-content: space-between; gap: 20px; padding: 12px; text-align: left; }
+.jungle-setting input { accent-color: #d6ed91; }
+.jungle-touch { position: absolute; z-index: 2; bottom: max(20px, env(safe-area-inset-bottom)); left: 20px; right: 20px; display: none; justify-content: space-between; pointer-events: none; }
+.jungle-touch div { display: flex; gap: 8px; }
+.jungle-touch button { min-width: 56px; min-height: 56px; pointer-events: auto; touch-action: none; background: #173c2cbb; }
+@media (pointer: coarse) { .jungle-touch:not([hidden]) { display: flex; } }
+@media (max-width: 500px) { .jungle-header { padding: 12px; } .jungle-brand { font-size: .65rem; } .jungle-hud { left: 12px; right: 12px; top: 60px; gap: 4px; } .jungle-hud span { padding: 7px; } .jungle-worlds { grid-template-columns: 1fr; } .jungle-panel { padding: 24px 18px; } .jungle-touch { left: 8px; right: 8px; } .jungle-touch button { min-width: 45px; padding: 8px; font-size: .75rem; } }

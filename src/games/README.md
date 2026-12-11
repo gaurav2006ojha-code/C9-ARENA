@@ -1,0 +1,5 @@
+## Game architecture
+
+`registry.js` keeps the existing dashboard entries and lazy-loads playable games. Cyber Arena currently lives in `../cyber`, with its Phaser scene in `scene.js`; its simulation, audio, artwork and controls remain separate. The other game directories are reserved for later implementation and are not launchable.
+
+Future games should expose a lazy-loaded launcher accepting an `onClose` callback, release their resources on close, use the shared profile in `../profile.js`, and record results through `../shared/scores.js` with their own game ID. The leaderboard service is local to the current profile, not an online or cross-player ranking. Existing untagged results are Cyber Arena results. Shared score records currently use the existing result fields, including game-specific counters; new games should define how those fields map to their gameplay before integrating.
