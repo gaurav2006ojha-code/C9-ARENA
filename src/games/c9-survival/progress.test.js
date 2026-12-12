@@ -3,7 +3,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 let profile
 let progress
 let storage
-const defaults = { highScore: 0, xp: 0, unlockedLevel: 1, musicEnabled: true, effectsEnabled: true, musicVolume: 100, effectsVolume: 100 }
+const defaults = { highScore: 0, xp: 0, unlockedLevel: 1, musicEnabled: true, effectsEnabled: true, musicVolume: 100, effectsVolume: 100, graphicsQuality: 'auto' }
 
 beforeEach(async () => {
   vi.resetModules()
@@ -42,12 +42,12 @@ describe('C9 Survival progress', () => {
     progress.completeC9SurvivalLevel(1)
     progress.completeC9SurvivalLevel(2)
     expect(progress.completeC9SurvivalLevel(1).unlockedLevel).toBe(3)
-    progress.updateC9SurvivalSettings({ musicEnabled: false, effectsVolume: 0 })
+    progress.updateC9SurvivalSettings({ musicEnabled: false, effectsVolume: 0, graphicsQuality: 'medium' })
     const result = progress.getC9SurvivalProgress()
     result.xp = 999
     vi.resetModules()
     progress = await import('./progress.js')
-    expect(progress.getC9SurvivalProgress()).toEqual({ ...defaults, highScore: 100, xp: 15, unlockedLevel: 3, musicEnabled: false, effectsVolume: 0 })
+    expect(progress.getC9SurvivalProgress()).toEqual({ ...defaults, highScore: 100, xp: 15, unlockedLevel: 3, musicEnabled: false, effectsVolume: 0, graphicsQuality: 'medium' })
   })
 
   it('rejects invalid changes and overflow without writing', () => {
@@ -56,7 +56,7 @@ describe('C9 Survival progress', () => {
     for (const run of [null, [], {}, { score: -1, xp: 0 }, { score: 0, xp: 1.5 }, { score: 0, xp: Infinity }, { score: 0, xp: 0, extra: 1 }]) {
       expect(() => progress.recordC9SurvivalRun(run)).toThrow(TypeError)
     }
-    for (const settings of [null, [], { xp: 5 }, { musicEnabled: 1 }, { effectsVolume: 101 }, { musicVolume: 0.5 }]) {
+    for (const settings of [null, [], { xp: 5 }, { musicEnabled: 1 }, { effectsVolume: 101 }, { musicVolume: 0.5 }, { graphicsQuality: 'ultra' }]) {
       expect(() => progress.updateC9SurvivalSettings(settings)).toThrow(TypeError)
     }
     for (const level of [0, -1, 1.5, '1', Infinity]) expect(() => progress.completeC9SurvivalLevel(level)).toThrow(TypeError)

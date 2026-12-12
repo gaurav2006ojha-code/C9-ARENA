@@ -147,3 +147,158 @@
   .c9-survival .c9-actions [data-control="melee"] { grid-column: auto; grid-row: auto; }
   .c9-survival .c9-orientation { display: block; position: fixed; top: calc(env(safe-area-inset-top, 0px) + 120px); left: 50%; transform: translateX(-50%); padding: .3rem .6rem; border-radius: .4rem; background: #101a27dd; color: white; font-size: 11px; white-space: nowrap; pointer-events: none; }
 }
+
+.c9-survival .c9-wave-intro {
+  position: fixed;
+  z-index: 4;
+  top: 34%;
+  left: 50%;
+  width: min(90vw, 680px);
+  padding: .7rem 1rem;
+  transform: translate(-50%, -50%);
+  border: 1px solid #ffbd71;
+  border-radius: .55rem;
+  background: #120e18d9;
+  color: #fff1d2;
+  font-size: clamp(1rem, 3vw, 1.8rem);
+  font-weight: 900;
+  letter-spacing: .08em;
+  text-align: center;
+  text-shadow: 0 2px 8px #000;
+  pointer-events: none;
+}
+.c9-survival .c9-wave-intro.is-visible { animation: c9-wave-intro 2.8s ease both; }
+@keyframes c9-wave-intro {
+  0% { opacity: 0; scale: .88; }
+  14%, 72% { opacity: 1; scale: 1; }
+  100% { opacity: 0; scale: 1.04; }
+}
+.c9-survival .c9-boss-health {
+  position: fixed;
+  z-index: 3;
+  top: calc(env(safe-area-inset-top, 0px) + 5.2rem);
+  left: 50%;
+  display: grid;
+  grid-template-columns: 1fr auto;
+  align-items: center;
+  gap: .3rem .8rem;
+  width: min(70vw, 520px);
+  padding: .5rem .75rem;
+  transform: translateX(-50%);
+  border: 1px solid #c75d53;
+  border-radius: .45rem;
+  background: #160e14df;
+  color: #fff;
+  text-shadow: 0 1px 3px #000;
+  pointer-events: none;
+}
+.c9-survival .c9-boss-health[hidden] { display: none; }
+.c9-survival .c9-boss-health.final-boss { border-color: #ffca60; box-shadow: 0 0 18px #f34d3c88; }
+.c9-survival .c9-boss-health strong { grid-column: 1 / -1; color: #ffd3bd; letter-spacing: .09em; text-align: center; }
+.c9-survival .c9-boss-health progress { width: 100%; height: .8rem; accent-color: #d63843; }
+.c9-survival .c9-boss-health span { white-space: nowrap; font-size: .75rem; }
+@media (max-width: 600px), (pointer: coarse) and (max-width: 1024px) {
+  .c9-survival .c9-wave-intro { top: 38%; padding: .5rem; letter-spacing: .03em; }
+  .c9-survival .c9-boss-health { top: calc(env(safe-area-inset-top, 0px) + 4.1rem); width: min(72vw, 360px); padding: .3rem .45rem; gap: .2rem .4rem; font-size: .75rem; }
+  .c9-survival .c9-boss-health progress { height: .55rem; }
+  .c9-survival .c9-boss-health span { font-size: .6rem; }
+}
+
+html:has(.c9-survival),
+body:has(.c9-survival) {
+  overflow: hidden;
+  overscroll-behavior: none;
+}
+.c9-survival {
+  height: 100vh;
+  height: 100dvh;
+  max-height: 100dvh;
+  overscroll-behavior: none;
+}
+.c9-survival .c9-vehicle-control { display: none; }
+.c9-survival .c9-touch.is-driving .c9-vehicle-control { display: block; }
+.c9-survival .c9-touch.is-driving .c9-actions [data-control="aim"],
+.c9-survival .c9-touch.is-driving .c9-actions [data-control="sprint"],
+.c9-survival .c9-touch.is-driving .c9-actions [data-control="jump"]:not([data-vehicle-control]),
+.c9-survival .c9-touch.is-driving .c9-actions [data-control="reload"],
+.c9-survival .c9-touch.is-driving .c9-actions [data-control="drop"],
+.c9-survival .c9-touch.is-driving .c9-actions [data-control="melee"],
+.c9-survival .c9-touch.is-driving .c9-actions [data-control="shoot"] { display: none; }
+
+@media (max-width: 760px), (pointer: coarse) and (max-width: 1024px) {
+  .c9-survival .c9-hud {
+    top: calc(env(safe-area-inset-top, 0px) + .25rem);
+    left: calc(env(safe-area-inset-left, 0px) + .35rem);
+    right: calc(env(safe-area-inset-right, 0px) + .35rem);
+    grid-template-columns: minmax(0, 1fr) clamp(64px, 12vw, 96px) minmax(0, 1fr);
+    gap: .25rem;
+  }
+  .c9-survival .c9-stats {
+    width: 100%;
+    max-height: min(24dvh, 108px);
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    font-size: clamp(9px, 1.35vw, 11px);
+  }
+  .c9-survival .c9-stats [data-stat-item="player"],
+  .c9-survival .c9-stats [data-stat-item="movement"],
+  .c9-survival .c9-stats [data-stat-item="bots"],
+  .c9-survival .c9-stats [data-stat-item="kills"],
+  .c9-survival .c9-stats [data-stat-item="xp"],
+  .c9-survival .c9-stats [data-stat-item="time"],
+  .c9-survival .c9-stats [data-stat-item="zone"],
+  .c9-survival .c9-stats [data-stat-item="target"] { display: none; }
+  .c9-survival .c9-stats [data-stat-item="health"] { grid-column: 1 / -1; }
+  .c9-survival .c9-map { width: clamp(64px, 12vw, 96px); height: clamp(64px, 12vw, 96px); }
+  .c9-survival .c9-hud-actions { grid-column: 3; justify-self: end; align-self: start; gap: 2px; }
+  .c9-survival .c9-hud-actions button[data-icon] {
+    width: clamp(44px, 5.5vw, 48px); height: clamp(44px, 5.5vw, 48px);
+    min-width: 44px; min-height: 44px;
+  }
+  .c9-survival .c9-touch { bottom: calc(env(safe-area-inset-bottom, 0px) + max(.4rem, 1.2vh)); }
+  .c9-survival .c9-joystick { width: clamp(78px, 12vh, 100px); height: clamp(78px, 12vh, 100px); }
+  .c9-survival .c9-actions { gap: clamp(2px, .6vw, 5px); }
+  .c9-survival .c9-actions button {
+    min-width: 44px; min-height: 44px;
+    border-radius: 50%;
+    border: 1px solid #a7d6d6;
+    background: radial-gradient(circle at 34% 28%, #31515feF, #101a27ed 72%);
+    box-shadow: 0 2px 6px #0008, inset 0 1px 2px #ffffff38;
+    color: #f4fff8;
+    font-weight: 800;
+    line-height: 1.05;
+    text-shadow: 0 1px 2px #000;
+  }
+  .c9-survival .c9-actions [data-control="shoot"] { border-color: #ff9a86; background: radial-gradient(circle at 34% 28%, #b84d51, #4a1a27 76%); }
+  .c9-survival .c9-actions button:active,
+  .c9-survival .c9-actions button.is-pressed { transform: scale(.94); filter: brightness(1.25); }
+  .c9-survival .c9-touch.is-driving .c9-actions { grid-template-columns: repeat(3, clamp(44px, 7vh, 54px)); }
+  .c9-survival .c9-touch.is-driving .c9-actions [data-control="left"] { grid-column: 1; grid-row: 1; }
+  .c9-survival .c9-touch.is-driving .c9-actions [data-control="up"] { grid-column: 2; grid-row: 1; }
+  .c9-survival .c9-touch.is-driving .c9-actions [data-control="right"] { grid-column: 3; grid-row: 1; }
+  .c9-survival .c9-touch.is-driving .c9-actions [data-control="down"] { grid-column: 1; grid-row: 2; }
+  .c9-survival .c9-touch.is-driving .c9-actions [data-vehicle-control="handbrake"] { grid-column: 2; grid-row: 2; }
+  .c9-survival .c9-touch.is-driving .c9-actions [data-vehicle-control="exit"] { grid-column: 3; grid-row: 2; }
+  .c9-survival .c9-panel { padding: clamp(.8rem, 3vw, 1.5rem); }
+  .c9-survival .c9-panel button,
+  .c9-survival .c9-panel select { min-height: 44px; }
+}
+
+@media (pointer: coarse) and (orientation: portrait) and (max-width: 1024px) {
+  .c9-survival .c9-orientation {
+    top: 50%;
+    left: 50%;
+    transform: translate(-50%, -50%);
+    z-index: 4;
+    padding: .55rem .8rem;
+    border: 1px solid #ffc96a;
+    font-size: clamp(11px, 3vw, 14px);
+  }
+}
+
+@media (max-height: 500px) and (pointer: coarse) {
+  .c9-survival .c9-touch { bottom: calc(env(safe-area-inset-bottom, 0px) + .25rem); }
+  .c9-survival .c9-joystick { width: 72px; height: 72px; }
+  .c9-survival .c9-actions button { width: 44px; height: 44px; }
+  .c9-survival .c9-stats { max-height: 22dvh; }
+  .c9-survival .c9-map { width: 64px; height: 64px; }
+}

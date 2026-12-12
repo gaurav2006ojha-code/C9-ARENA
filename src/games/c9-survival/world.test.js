@@ -5,9 +5,7 @@ import { SOLID_FOOTPRINTS, resolvePlayerMovement } from './collision.js'
 
 function makeWorld(options = {}) {
   class Renderer {
-    constructor() { this.domElement = {}; this.dispose = vi.fn() }
-    setPixelRatio() {}
-    setSize() {}
+    constructor() { this.domElement = {}; this.dispose = vi.fn(); this.setPixelRatio = vi.fn(); this.setSize = vi.fn() }
     render() {}
   }
   const container = { clientWidth: 800, clientHeight: 600, appendChild(element) { element.parentNode = this }, removeChild(element) { element.parentNode = null } }
@@ -15,6 +13,65 @@ function makeWorld(options = {}) {
 }
 
 describe('survival map themes', () => {
+  it('caps renderer resolution by quality and chooses a mobile-safe automatic default', () => {
+    vi.stubGlobal('devicePixelRatio', 3)
+    vi.stubGlobal('matchMedia', vi.fn(() => ({ matches: false })))
+    const world = makeWorld({ quality: 'low' })
+    expect(world.renderer.setPixelRatio).toHaveBeenLastCalledWith(1)
+    world.resize(320, 640)
+    expect(world.setQuality('medium')).toBe('medium')
+    expect(world.renderer.setPixelRatio).toHaveBeenLastCalledWith(1.5)
+    expect(world.renderer.setSize).toHaveBeenLastCalledWith(320, 640)
+    world.setQuality('high')
+    expect(world.renderer.setPixelRatio).toHaveBeenLastCalledWith(2)
+    world.setQuality('invalid')
+    expect(world.renderer.setPixelRatio).toHaveBeenLastCalledWith(2)
+    world.dispose()
+
+    vi.stubGlobal('matchMedia', vi.fn(() => ({ matches: true })))
+    const mobileWorld = makeWorld()
+    expect(mobileWorld.renderer.setPixelRatio).toHaveBeenLastCalledWith(1.5)
+    mobileWorld.dispose()
+    vi.unstubAllGlobals()
+  })
+
+  it('keeps island terrain layers separated and stable across camera movement', () => {
+    const world = makeWorld()
+    const surfaces = world.scene.children.filter(node => node.isMesh && node.geometry.type === 'CylinderGeometry')
+    const sand = surfaces.find(node => node.material.color.getHex() === 0xdac98a)
+    const ground = surfaces.find(node => node.material.color.getHex() === 0x6aab59)
+    const top = node => node.position.y + node.scale.y / 2
+    expect(top(sand)).toBeLessThan(top(ground) - 0.05)
+    expect(top(ground)).toBeCloseTo(0)
+    const patches = world.scene.getObjectByName('regions').children
+    const roads = world.scene.getObjectByName('roads').children
+    expect(Math.min(...patches.map(top))).toBeGreaterThan(top(ground) + 0.02)
+    expect(Math.min(...roads.map(top))).toBeGreaterThan(Math.max(...patches.map(top)) + 0.02)
+    expect(new Set(roads.map(top)).size).toBe(roads.length)
+    const positions = patches.map(node => node.position.toArray())
+    world.render({ player: { x: 4, z: 8 }, camera: { yaw: 1, pitch: 0.5 } }, 0.1)
+    expect(patches.map(node => node.position.toArray())).toEqual(positions)
+    world.dispose()
+  })
+
+  it('clamps the camera at landmarks, then follows smoothly as the obstruction clears', () => {
+    const world = makeWorld()
+    const renderAt = (x, delta = 1 / 60) => world.render({ player: { x, z: -30 }, camera: { yaw: 0, pitch: 0.35, distance: 11 } }, delta)
+    renderAt(-37, 0)
+    const target = new THREE.Vector3(-37, 1.5, -30)
+    expect(world.camera.position.distanceTo(target)).toBeLessThan(4)
+
+    let previousCamera = world.camera.position.clone()
+    let maxFrameMovement = 0
+    for (let frame = 1; frame <= 52; frame++) {
+      renderAt(-37 - frame * 0.25)
+      maxFrameMovement = Math.max(maxFrameMovement, world.camera.position.distanceTo(previousCamera))
+      previousCamera.copy(world.camera.position)
+    }
+    expect(maxFrameMovement).toBeLessThan(1)
+    world.dispose()
+  })
+
   it('creates deterministic, distinct scenery and disposes its resources', () => {
     const signatures = new Set()
     const colors = new Set()
@@ -56,6 +113,59 @@ describe('survival map themes', () => {
   })
 })
 
+describe('enemy types', () => {
+  it('distinguishes all types, updates an existing bot and falls back safely', () => {
+    const world = makeWorld()
+    const types = ['runner', 'brute', 'ranger', 'assassin', 'soldier', 'mutant', 'boss']
+    world.render({ bots: types.map((type, id) => ({ id, type, x: id * 3 })) }, 0)
+    const bots = world.scene.children.filter(node => node.name === 'bot')
+    const signature = bot => {
+      const state = bot.userData.bot
+      return JSON.stringify([state.body.material.color.getHex(), bot.scale.toArray(), state.gear.scale.toArray()])
+    }
+    expect(new Set(bots.map(signature)).size).toBe(types.length)
+    const bot = bots[0], before = signature(bot)
+    world.render({ bots: [{ id: 0, type: 'boss', health: 100, firing: true }] }, 0)
+    expect(signature(bot)).not.toBe(before)
+    expect(bot.userData.bot.muzzle.visible).toBe(true)
+    world.render({ bots: [{ id: 0, type: '__proto__', health: 50 }] }, 0)
+    expect(bot.userData.bot.muzzle.visible).toBe(false)
+    expect(bot.userData.bot.hitTime).toBeGreaterThan(0)
+    world.render({ bots: [{ id: 0, type: 'unknown' }] }, 1)
+    const fallback = signature(bot)
+    world.render({ bots: [{ id: 0 }] }, 1)
+    expect(signature(bot)).toBe(fallback)
+    world.dispose()
+  })
+
+  it('renders five distinct demon silhouettes, attack poses and bounded projectile visuals', () => {
+    const world = makeWorld()
+    const types = ['runner', 'brute', 'ranger', 'assassin', 'boss']
+    world.render({ bots: types.map((type, id) => ({ id, type, x: id * 4, health: 100, maxHealth: 100 })) }, 0)
+    const bots = world.scene.children.filter(node => node.name === 'bot')
+    const forms = bots.map((bot, index) => bot.userData.bot.forms.get(types[index]))
+    const signatures = forms.map(form => form.parts.map(part => `${part.geometry.type}:${part.geometry.uuid}`).join('|'))
+    expect(new Set(signatures).size).toBe(types.length)
+    expect(forms.every(form => form.root.visible)).toBe(true)
+    expect(bots.every(bot => !bot.userData.bot.generic.visible)).toBe(true)
+
+    world.render({ bots: [{ id: 0, type: 'runner', x: 1, health: 90, maxHealth: 100, mode: 'attack' }, { id: 3, type: 'assassin', x: 13, health: 100, maxHealth: 100, mode: 'dash', dashing: true }] }, 0.1)
+    expect(bots[0].userData.bot.forms.get('runner').arms[0].rotation.x).not.toBe(0)
+    expect(bots[3].userData.bot.forms.get('assassin').aura.visible).toBe(true)
+    world.render({ bots: [{ id: 0, type: 'runner', x: 1, health: 0, maxHealth: 100, deathAge: 0.3, alive: true }] }, 0.1)
+    expect(bots[0].visible).toBe(true)
+    expect(bots[0].rotation.z).toBeLessThan(0)
+    world.render({ bots: [{ id: 0, type: 'runner', x: 1, health: 0, maxHealth: 100, deathAge: 1, alive: false }] }, 0.1)
+    expect(bots[0].visible).toBe(false)
+
+    world.render({ projectiles: [{ id: 1, x: 12, y: 14, velocityX: 1, velocityY: 0, kind: 'poison' }, { id: 2, x: 18, y: 20, velocityX: 0, velocityY: -1, kind: 'dark' }] }, 0.1)
+    expect(world.scene.children.filter(node => node.name === 'demonProjectile')).toHaveLength(2)
+    world.render({})
+    expect(world.scene.children.filter(node => node.name === 'demonProjectile')).toHaveLength(0)
+    world.dispose()
+  })
+})
+
 describe('survival vehicle', () => {
   it('animates four wheels, steering and lights, and disposes resources', () => {
     const world = makeWorld()
@@ -69,7 +179,7 @@ describe('survival vehicle', () => {
     expect(jeep.position.toArray()).toEqual([4, 1, 8])
     expect(jeep.rotation.y).toBe(0.3)
     for (const axle of axles) {
-      expect(axle.rotation.y).toBe(axle.name === 'frontSteering' ? 0.6 : 0)
+      expect(axle.rotation.y).toBe(axle.name === 'frontSteering' ? -0.6 : 0)
       expect(axle.children[0].rotation.x).toBeCloseTo(-1)
     }
     expect(lenses.every(node => node.material.emissive.getHex() !== 0)).toBe(true)
@@ -196,7 +306,7 @@ describe('survival environment', () => {
     const forest = world.scene.children.find(node => node.name === 'forest')
     expect(regions.children.map(node => node.name)).toEqual(['village', 'forest', 'ruins', 'camp'])
     expect(roads.children).toHaveLength(4)
-    expect([...regions.children, ...roads.children].every(node => node.position.y + node.scale.y / 2 <= 0.021)).toBe(true)
+    expect([...regions.children, ...roads.children].every(node => node.rotation.x === 0 && node.rotation.z === 0 && node.scale.y === 0.01)).toBe(true)
     expect(forest.children).toHaveLength(3)
     expect(forest.children.every(node => node.isInstancedMesh && node.count === 13)).toBe(true)
     const matrix = new THREE.Matrix4(), position = new THREE.Vector3(), rotation = new THREE.Quaternion(), scale = new THREE.Vector3()

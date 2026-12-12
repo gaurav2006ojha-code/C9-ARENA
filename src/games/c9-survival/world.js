@@ -9,7 +9,7 @@ import { SOLID_FOOTPRINTS } from './collision.js';
  *
  * render(snapshot?, delta?) draws a frame (delta in seconds, default 1/60).
  * X/Z are horizontal world coordinates, Y is up; positions denote feet.
- * Snapshot: { player?: actor, bots?: actor[], loot?: item[], zone?:
+ * Snapshot: { player?: actor, bots?: actor[], projectiles?: projectile[], loot?: item[], zone?:
  * { x?, z?, radius?, visible?, next?: { x?, z?, radius?, visible? } }, camera?: { yaw?, pitch?, distance?, aiming?,
  * x?, y?, z?, target?: position } }. Angles are radians; yaw 0 looks toward
  * -Z and positive pitch raises the camera. Explicit coordinates override the
@@ -30,10 +30,15 @@ import { SOLID_FOOTPRINTS } from './collision.js';
  * unknown values fall back to forest. Scenery is decorative, with no
  * functional interiors or additional gameplay collision. Existing fixed
  * collision footprints and landmark camera avoidance remain unchanged.
- * Bots additionally accept variant ('scout', 'heavy', 'sniper'), health,
- * maxHealth (default 100), and firing (boolean). Unknown variants use a
- * stable ID-based appearance. Health decreases flash briefly; health bars
+ * Bots additionally accept type ('runner', 'brute', 'ranger', 'assassin',
+ * 'soldier', 'mutant', 'boss'), health, maxHealth, bossPhase, bossTier, mode,
+ * dashing, and firing (boolean, frame-local). Demon types use distinct
+ * procedural silhouettes; unknown or missing types use legacy variant
+ * ('scout', 'heavy', 'sniper'), then a stable ID-based appearance. Type
+ * changes update an existing bot. Health decreases flash briefly; health bars
  * appear only when health is supplied. Movement animation uses position changes.
+ * Projectiles accept { id?, x?, y?, velocityX?, velocityY?, kind? }; poison and
+ * dark kinds have distinct reusable visual effects.
  * Player accepts weapon ('pistol', 'smg', 'rifle', 'shotgun', 'sniper', or
  * null) and firing (boolean). Null hides the weapon; missing or unknown
  * weapons use a pistol. Firing is frame-local.
@@ -63,7 +68,7 @@ import { SOLID_FOOTPRINTS } from './collision.js';
  * false for null/invalid results or after disposal. setTargetHighlight(id)
  * highlights a bot body until changed or cleared with null; applied on render.
  */
-export function createWorld({ THREE, container, canvas, islandRadius = 80, theme = 'forest' } = {}) {
+export function createWorld({ THREE, container, canvas, islandRadius = 80, theme = 'forest', quality = 'auto' } = {}) {
   if (!THREE || !container) throw new Error('createWorld requires THREE and container');
   const radius = Number.isFinite(islandRadius) && islandRadius > 0 ? islandRadius : 80;
   const palettes = {
@@ -80,8 +85,14 @@ export function createWorld({ THREE, container, canvas, islandRadius = 80, theme
   scene.fog = new THREE.Fog(skyColor, radius * 2, radius * 5);
   const camera = new THREE.PerspectiveCamera(55, 1, 0.1, radius * 8 + 100);
   const renderer = new THREE.WebGLRenderer({ canvas, antialias: true });
-  const mobileGPU = globalThis.matchMedia?.('(pointer: coarse)')?.matches;
-  renderer.setPixelRatio(Math.min(globalThis.devicePixelRatio || 1, mobileGPU ? 1.5 : 2));
+  const mobileGPU = globalThis.matchMedia?.('(pointer: coarse)')?.matches === true;
+  const pixelRatioCaps = { low: 1, medium: 1.5, high: 2 };
+  const devicePixelRatio = Number.isFinite(globalThis.devicePixelRatio) && globalThis.devicePixelRatio > 0 ? globalThis.devicePixelRatio : 1;
+  const resolveQuality = value => Object.hasOwn(pixelRatioCaps, value) ? value : mobileGPU ? 'medium' : 'high';
+  let renderQuality = resolveQuality(quality);
+  const setPixelRatio = () => renderer.setPixelRatio(Math.min(devicePixelRatio, pixelRatioCaps[renderQuality]));
+  setPixelRatio();
+  const size = { width: 1, height: 1 };
   if (!canvas) container.appendChild(renderer.domElement);
 
   const geometries = new Set();
@@ -106,6 +117,33 @@ export function createWorld({ THREE, container, canvas, islandRadius = 80, theme
   const wall = material(0xd3c2a0);
   const dark = material(0x344c50);
   const botColors = [material(0xd85e50), material(0x9b6a48), material(0x617c75)];
+  const demonColors = {
+    runner: material(0x771d28), brute: material(0x57372c), ranger: material(0x315b36),
+    assassin: material(0x292333), boss: material(0x33262b),
+  };
+  const demonArmor = {
+    runner: material(0x211d23), brute: material(0x302725), ranger: material(0x1e3327),
+    assassin: material(0x17141e), boss: material(0x62503d, { metalness: 0.25 }),
+  };
+  const demonEyes = {
+    runner: material(0xff3d35, { emissive: 0xa61018 }), brute: material(0xff8a36, { emissive: 0x8a2708 }),
+    ranger: material(0x8bff41, { emissive: 0x2d9e12 }), assassin: material(0xb34dff, { emissive: 0x5b16a3 }),
+    boss: material(0xffbf43, { emissive: 0xb44a08 }),
+  };
+  const poisonProjectile = material(0x79ff53, { emissive: 0x2a9c14 });
+  const darkProjectile = material(0xa23dff, { emissive: 0x5914a3 });
+  const smashGlow = material(0xff9a48, { transparent: true, opacity: 0.7, emissive: 0x8d3210, depthWrite: false });
+  const shadowAura = material(0x653ca1, { transparent: true, opacity: 0.28, emissive: 0x32134e, depthWrite: false });
+  const shadowAuraGeometry = geometry(new THREE.TorusGeometry(0.72, 0.06, 6, 16));
+  const botTypes = new Map([
+    ['runner', { color: demonColors.runner, scale: [0.78, 0.95, 0.78], gear: [0.45, 0.6, 0.2], barHeight: 3.1, stride: 14 }],
+    ['brute', { color: demonColors.brute, scale: [1.5, 1.35, 1.4], gear: [1, 0.8, 0.3], barHeight: 4.1, stride: 6 }],
+    ['ranger', { color: demonColors.ranger, scale: [0.92, 1.35, 0.88], gear: [0.6, 1.1, 0.3], barHeight: 3.8, stride: 8 }],
+    ['assassin', { color: demonColors.assassin, scale: [0.72, 1.12, 0.75], gear: [0.45, 0.9, 0.2], barHeight: 3.4, stride: 16 }],
+    ['soldier', { color: material(0x5c6e84), scale: [1, 1, 1], gear: [0.8, 0.8, 0.3] }],
+    ['mutant', { color: material(0x79a747), scale: [1.15, 1.12, 1.1], gear: [0.5, 0.6, 0.2] }],
+    ['boss', { color: demonColors.boss, scale: [1.7, 1.65, 1.6], gear: [1.1, 1.1, 0.4], barHeight: 5.2, stride: 5 }],
+  ]);
   const hitColor = material(0xffe6cc, { emissive: 0x9f3420 });
   const healthColor = material(0x70e383, { emissive: 0x174d20 });
   const muzzleColor = material(0xffd77a, { emissive: 0xff8a19 });
@@ -126,7 +164,8 @@ export function createWorld({ THREE, container, canvas, islandRadius = 80, theme
   sun.position.set(-30, 60, 25);
   scene.add(sun);
   mesh(scene, cylinder, water, 0, -1.5, 0, radius * 4, 0.3, radius * 4);
-  mesh(scene, cylinder, sand, 0, -0.75, 0, radius, 1.5, radius);
+  // Keep the shore below the walkable ground instead of sharing its depth.
+  mesh(scene, cylinder, sand, 0, -0.85, 0, radius, 1.5, radius);
   mesh(scene, cylinder, ground, 0, -0.12, 0, radius * 0.88, 0.24, radius * 0.88);
 
   const regions = new THREE.Group();
@@ -136,16 +175,16 @@ export function createWorld({ THREE, container, canvas, islandRadius = 80, theme
     ['village', -0.4, -0.3, 0x9ca86b], ['forest', 0.35, -0.35, 0x568b50],
     ['ruins', 0.38, 0.35, 0x999e7b], ['camp', -0.35, 0.4, 0xaaa271],
   ]) {
-    const patch = mesh(regions, cylinder, material(color), x * radius, 0.005, z * radius, radius * 0.22, 0.01, radius * 0.22);
+    const patch = mesh(regions, cylinder, material(color), x * radius, 0.045, z * radius, radius * 0.22, 0.01, radius * 0.22);
     patch.name = name;
   }
   const roads = new THREE.Group();
   roads.name = 'roads';
   scene.add(roads);
   const roadMat = material(0xb9a77d);
-  for (const [x, z] of [[-0.4, -0.3], [0.35, -0.35], [0.38, 0.35], [-0.35, 0.4]]) {
+  for (const [index, [x, z]] of [[-0.4, -0.3], [0.35, -0.35], [0.38, 0.35], [-0.35, 0.4]].entries()) {
     const length = Math.hypot(x, z) * radius;
-    const road = mesh(roads, box, roadMat, x * radius / 2, 0.015, z * radius / 2, radius * 0.045, 0.01, length);
+    const road = mesh(roads, box, roadMat, x * radius / 2, 0.085 + index * 0.03, z * radius / 2, radius * 0.045, 0.01, length);
     road.rotation.y = Math.atan2(x, z);
   }
 
@@ -285,32 +324,123 @@ export function createWorld({ THREE, container, canvas, islandRadius = 80, theme
     }
   }
 
+  const makeDemonForm = type => {
+    const form = new THREE.Group();
+    form.name = `demon-${type}`;
+    const parts = [], arms = [], legs = [];
+    const add = (shape, mat, x, y, z, sx, sy, sz) => {
+      const part = mesh(form, shape, mat, x, y, z, sx, sy, sz);
+      part.userData.baseMaterial = mat;
+      parts.push(part);
+      return part;
+    };
+    let torso, head, eyes, special, shockwave;
+    if (type === 'runner') {
+      torso = add(box, demonColors.runner, 0, 1.25, 0, 0.62, 1.2, 0.42);
+      head = add(sphere, demonArmor.runner, 0, 2.15, 0.05, 0.35, 0.42, 0.34);
+      for (const side of [-1, 1]) {
+        arms.push(add(cylinder, demonColors.runner, side * 0.57, 1.2, 0, 0.17, 1.05, 0.17));
+        legs.push(add(box, demonArmor.runner, side * 0.2, 0.35, 0, 0.22, 0.7, 0.25));
+        add(cone, demonArmor.runner, side * 0.16, 2.47, 0.02, 0.11, 0.45, 0.11).rotation.z = side * -0.3;
+        add(cone, demonArmor.runner, side * 0.74, 0.72, 0.28, 0.1, 0.36, 0.1).rotation.x = Math.PI / 2;
+      }
+      eyes = demonEyes.runner;
+      add(box, demonArmor.runner, 0, 1.95, 0.34, 0.1, 0.08, 0.05);
+    } else if (type === 'brute') {
+      torso = add(sphere, demonColors.brute, 0, 1.35, 0, 1.05, 1.25, 0.72);
+      head = add(sphere, demonArmor.brute, 0, 2.25, 0.02, 0.47, 0.45, 0.42);
+      for (const side of [-1, 1]) {
+        add(box, demonArmor.brute, side * 0.82, 1.85, 0, 0.65, 0.62, 0.7);
+        arms.push(add(cylinder, demonColors.brute, side * 0.93, 1.12, 0, 0.34, 1.15, 0.34));
+        add(sphere, demonArmor.brute, side * 0.94, 0.48, 0.08, 0.42, 0.38, 0.4);
+        legs.push(add(cylinder, demonArmor.brute, side * 0.36, 0.35, 0, 0.28, 0.72, 0.3));
+        add(cone, demonArmor.brute, side * 0.31, 2.62, 0, 0.2, 0.68, 0.2).rotation.z = side * -0.45;
+      }
+      eyes = demonEyes.brute;
+      special = add(sphere, demonEyes.brute, 0, 1.48, 0.68, 0.22, 0.22, 0.12);
+      shockwave = add(shadowAuraGeometry, smashGlow, 0, 0.16, 0, 1, 1, 1);
+      shockwave.rotation.x = Math.PI / 2;
+    } else if (type === 'ranger') {
+      torso = add(cylinder, demonColors.ranger, 0, 1.45, 0, 0.46, 1.5, 0.4);
+      head = add(sphere, demonArmor.ranger, 0, 2.45, 0.02, 0.38, 0.4, 0.34);
+      for (const side of [-1, 1]) {
+        arms.push(add(cylinder, demonColors.ranger, side * 0.62, 1.35, 0, 0.16, 1.3, 0.16));
+        add(sphere, demonEyes.ranger, side * 0.62, 0.68, 0.08, 0.2, 0.22, 0.2);
+        legs.push(add(cylinder, demonArmor.ranger, side * 0.2, 0.36, 0, 0.17, 0.72, 0.18));
+      }
+      eyes = demonEyes.ranger;
+      special = add(sphere, demonEyes.ranger, 0, 1.57, 0.43, 0.28, 0.34, 0.18);
+    } else if (type === 'assassin') {
+      torso = add(cone, demonColors.assassin, 0, 1.32, 0, 0.56, 1.4, 0.45);
+      head = add(cone, demonArmor.assassin, 0, 2.18, 0, 0.42, 0.66, 0.4);
+      for (const side of [-1, 1]) {
+        arms.push(add(cylinder, demonColors.assassin, side * 0.52, 1.23, 0, 0.13, 1.05, 0.13));
+        const blade = add(cone, demonArmor.assassin, side * 0.68, 0.64, 0.24, 0.11, 0.75, 0.1);
+        blade.rotation.x = Math.PI / 2;
+        legs.push(add(box, demonArmor.assassin, side * 0.18, 0.32, 0, 0.18, 0.68, 0.2));
+      }
+      eyes = demonEyes.assassin;
+      special = add(sphere, demonEyes.assassin, 0, 1.4, 0.5, 0.13, 0.13, 0.13);
+    } else {
+      torso = add(box, demonColors.boss, 0, 1.65, 0, 1.45, 1.8, 0.9);
+      head = add(sphere, demonArmor.boss, 0, 2.9, 0, 0.62, 0.58, 0.56);
+      for (const side of [-1, 1]) {
+        add(box, demonArmor.boss, side * 0.91, 2.08, 0, 0.68, 0.76, 0.82);
+        arms.push(add(cylinder, demonColors.boss, side * 1.08, 1.24, 0, 0.42, 1.35, 0.42));
+        add(sphere, demonArmor.boss, side * 1.08, 0.48, 0.05, 0.5, 0.45, 0.48);
+        legs.push(add(cylinder, demonArmor.boss, side * 0.42, 0.38, 0, 0.34, 0.78, 0.36));
+        const horn = add(cone, demonArmor.boss, side * 0.44, 3.42, 0.02, 0.27, 0.95, 0.25);
+        horn.rotation.z = side * -0.55;
+      }
+      eyes = demonEyes.boss;
+      special = add(sphere, demonEyes.boss, 0, 1.75, 0.51, 0.35, 0.38, 0.2);
+      shockwave = add(shadowAuraGeometry, smashGlow, 0, 0.18, 0, 1, 1, 1);
+      shockwave.rotation.x = Math.PI / 2;
+      add(box, demonArmor.boss, 0, 2.05, 0.47, 1.15, 0.2, 0.16);
+    }
+    for (const side of [-1, 1]) {
+      const eyeY = type === 'ranger' ? 2.48 : type === 'boss' ? 2.98 : type === 'brute' ? 2.27 : type === 'assassin' ? 2.26 : 2.18;
+      add(sphere, eyes, side * 0.15, eyeY, 0.33, 0.09, 0.08, 0.06);
+    }
+    const aura = type === 'assassin' ? add(shadowAuraGeometry, shadowAura, 0, 0.14, 0, 1, 1, 1) : null;
+    if (aura) aura.rotation.x = Math.PI / 2;
+    return { root: form, parts, arms, legs, torso, head, special, aura, shockwave };
+  };
+
   const actor = (data, id) => {
     const group = new THREE.Group();
     group.name = 'bot';
-    const body = mesh(group, box, botColors[0], 0, 1.15, 0, 1, 1.2, 0.55);
-    mesh(group, sphere, skin, 0, 2.1, 0, 0.42, 0.42, 0.42);
-    mesh(group, sphere, dark, 0, 2.36, -0.02, 0.44, 0.19, 0.43);
-    for (const side of [-1, 1]) mesh(group, sphere, dark, side * 0.15, 2.12, 0.38, 0.045, 0.045, 0.035);
+    const generic = new THREE.Group();
+    group.add(generic);
+    const body = mesh(generic, box, botColors[0], 0, 1.15, 0, 1, 1.2, 0.55);
+    mesh(generic, sphere, skin, 0, 2.1, 0, 0.42, 0.42, 0.42);
+    mesh(generic, sphere, dark, 0, 2.36, -0.02, 0.44, 0.19, 0.43);
+    for (const side of [-1, 1]) mesh(generic, sphere, dark, side * 0.15, 2.12, 0.38, 0.045, 0.045, 0.035);
     const arms = [], legs = [];
     for (const side of [-1, 1]) {
-      arms.push(mesh(group, box, botColors[0], side * 0.7, 1.15, 0, 0.3, 1, 0.35));
-      legs.push(mesh(group, box, dark, side * 0.27, 0.3, 0, 0.38, 0.6, 0.45));
+      arms.push(mesh(generic, box, botColors[0], side * 0.7, 1.15, 0, 0.3, 1, 0.35));
+      legs.push(mesh(generic, box, dark, side * 0.27, 0.3, 0, 0.38, 0.6, 0.45));
     }
-    mesh(group, box, dark, 0, 1.25, 0.4, 0.25, 0.25, 0.7);
-    const gear = mesh(group, box, dark, 0, 1.45, -0.37, 0.7, 0.8, 0.25);
-    const muzzle = mesh(group, sphere, muzzleColor, 0, 1.25, 0.85, 0.18, 0.18, 0.18);
+    mesh(generic, box, dark, 0, 1.25, 0.4, 0.25, 0.25, 0.7);
+    const gear = mesh(generic, box, dark, 0, 1.45, -0.37, 0.7, 0.8, 0.25);
+    const muzzle = mesh(generic, sphere, muzzleColor, 0, 1.25, 0.85, 0.18, 0.18, 0.18);
     muzzle.visible = false;
+    const forms = new Map();
+    if (botTypes.get(data?.type)?.stride) {
+      const form = makeDemonForm(data.type);
+      forms.set(data.type, form);
+      group.add(form.root);
+    }
     const bar = new THREE.Group();
     bar.name = 'healthBar';
-    bar.position.y = 2.8;
+    bar.position.y = botTypes.get(data?.type)?.barHeight ?? 2.8;
     mesh(bar, box, dark, 0, 0, 0, 1.2, 0.16, 0.08);
     const fill = mesh(bar, box, healthColor, 0, 0, 0.05, 1.1, 0.1, 0.04);
     group.add(bar);
     bar.visible = false;
     let hash = 0;
     for (const c of String(id)) hash = (Math.imul(hash, 31) + c.charCodeAt(0)) >>> 0;
-    group.userData.bot = { body, arms, legs, gear, muzzle, bar, fill, fallback: hash % 3, previousHealth: null, hitTime: 0, previousPosition: null };
+    group.userData.bot = { body, arms, legs, gear, muzzle, bar, fill, generic, forms, fallback: hash % 3, previousHealth: null, hitTime: 0, deathTime: 0, previousPosition: null };
     scene.add(group);
     return group;
   };
@@ -322,6 +452,7 @@ export function createWorld({ THREE, container, canvas, islandRadius = 80, theme
   scene.add(player);
   player.visible = false;
   const bots = new Map();
+  const demonProjectiles = new Map();
   const loot = new Map();
   const zoneGeometry = geometry(new THREE.CylinderGeometry(1, 1, 1, 64, 1, true));
   const zone = mesh(scene, zoneGeometry, zoneMat, 0, 5, 0, 1, 10, 1);
@@ -365,7 +496,17 @@ export function createWorld({ THREE, container, canvas, islandRadius = 80, theme
     let closest = null;
     for (const [id, group] of bots) {
       if (!group.visible || group.userData.bot.dead) continue;
-      const parts = group.children.filter(child => child.isMesh && child !== group.userData.bot.muzzle);
+      const state = group.userData.bot;
+      const parts = [];
+      group.traverse(part => {
+        if (!part.isMesh || part === state.muzzle) return;
+        let parent = part.parent;
+        while (parent && parent !== group) {
+          if (!parent.visible || parent === state.bar) return;
+          parent = parent.parent;
+        }
+        parts.push(part);
+      });
       const hit = shotRay.intersectObjects(parts, false)[0];
       if (hit && (!closest || hit.distance < closest.distance)) closest = { id, distance: hit.distance };
     }
@@ -440,9 +581,17 @@ export function createWorld({ THREE, container, canvas, islandRadius = 80, theme
     if (disposed) return;
     const w = Math.max(1, number(width, container.clientWidth || 1));
     const h = Math.max(1, number(height, container.clientHeight || 1));
+    size.width = w; size.height = h;
     camera.aspect = w / h;
     camera.updateProjectionMatrix();
     renderer.setSize(w, h);
+  };
+  const setQuality = value => {
+    if (disposed) return renderQuality;
+    renderQuality = resolveQuality(value);
+    setPixelRatio();
+    renderer.setSize(size.width, size.height);
+    return renderQuality;
   };
   const render = (snapshot = {}, delta = 1 / 60) => {
     if (disposed) return;
@@ -470,7 +619,7 @@ export function createWorld({ THREE, container, canvas, islandRadius = 80, theme
       if (jeep.visible) {
         const steering = Math.max(-0.6, Math.min(0.6, number(snapshot.vehicle.steering)));
         for (const part of wheels) {
-          part.steering.rotation.y = part.front ? steering : 0;
+          part.steering.rotation.y = part.front ? -steering : 0;
           part.wheel.rotation.x -= number(snapshot.vehicle.speed) * dt / 0.55;
         }
       }
@@ -482,18 +631,44 @@ export function createWorld({ THREE, container, canvas, islandRadius = 80, theme
       place(group, data);
       const variant = ['scout', 'heavy', 'sniper'].indexOf(data.variant);
       const style = variant < 0 ? state.fallback : variant;
+      const type = botTypes.get(data.type);
       const health = Number.isFinite(data.health) ? data.health : null;
       state.dead = health !== null && health <= 0;
       if (health !== null && state.previousHealth !== null && health < state.previousHealth) state.hitTime = 0.25;
       else state.hitTime = Math.max(0, state.hitTime - dt);
+      if (Number.isFinite(data.deathAge)) state.deathTime = Math.max(0, 0.8 - data.deathAge);
+      else if (health === 0 && state.previousHealth > 0) state.deathTime = 0.8;
+      else state.deathTime = Math.max(0, state.deathTime - dt);
       state.previousHealth = health;
-      const color = state.hitTime > 0 ? hitColor : bots.get(highlightedId) === group ? highlightColor : botColors[style];
+      const deathProgress = state.deathTime > 0 ? 1 - state.deathTime / 0.8 : 0;
+      group.rotation.z = -deathProgress * 1.1;
+      group.position.y = -deathProgress * 0.3;
+      const color = state.hitTime > 0 ? hitColor : bots.get(highlightedId) === group ? highlightColor : type?.color || botColors[style];
       state.body.material = color;
       state.arms.forEach(arm => { arm.material = color; });
-      state.body.scale.x = style === 1 ? 1.3 : style === 2 ? 0.85 : 1;
-      state.gear.scale.set(style === 1 ? 1 : 0.7, style === 2 ? 1.1 : 0.8, 0.25);
+      group.scale.set(...(type?.scale || [1, 1, 1]));
+      state.body.scale.x = type ? 1 : style === 1 ? 1.3 : style === 2 ? 0.85 : 1;
+      state.gear.scale.set(...(type?.gear || [style === 1 ? 1 : 0.7, style === 2 ? 1.1 : 0.8, 0.25]));
+      let activeForm = null;
+      if (type?.stride) {
+        activeForm = state.forms.get(data.type);
+        if (!activeForm) {
+          activeForm = makeDemonForm(data.type);
+          state.forms.set(data.type, activeForm);
+          group.add(activeForm.root);
+        }
+      }
+      state.generic.visible = !activeForm;
+      for (const form of state.forms.values()) form.root.visible = form === activeForm;
+      if (activeForm) {
+        const bossScale = data.type === 'boss' ? data.bossPhase === 3 ? 1.12 : data.bossPhase === 2 ? 1.06 : 1 : 1;
+        activeForm.root.scale.setScalar(bossScale);
+        activeForm.root.position.y = data.type === 'boss' && data.mode === 'entrance' ? 0.35 + Math.sin(time * 10) * 0.1 : 0;
+        for (const part of activeForm.parts) part.material = state.hitTime > 0 ? hitColor : bots.get(highlightedId) === group ? highlightColor : part.userData.baseMaterial;
+      }
       state.muzzle.visible = data.firing === true;
       state.bar.visible = health !== null;
+      state.bar.position.y = type?.barHeight ?? 2.8;
       if (health !== null) {
         const max = Number.isFinite(data.maxHealth) && data.maxHealth > 0 ? data.maxHealth : 100;
         const fraction = Math.max(0, Math.min(1, health / max));
@@ -502,12 +677,47 @@ export function createWorld({ THREE, container, canvas, islandRadius = 80, theme
       }
       const p = group.position;
       const moving = state.previousPosition && Math.hypot(p.x - state.previousPosition.x, p.z - state.previousPosition.z) > 0.001;
-      const swing = moving ? Math.sin(time * 10) * 0.4 : 0;
+      const swing = moving ? Math.sin(time * (type?.stride ?? 10) * (data.dashing ? 1.7 : 1)) * (data.dashing ? 0.7 : 0.4) : 0;
       state.legs[0].rotation.x = swing;
       state.legs[1].rotation.x = -swing;
       state.arms[0].rotation.x = -swing;
       state.arms[1].rotation.x = swing;
+      if (activeForm) {
+        activeForm.legs.forEach((leg, index) => { leg.rotation.x = index ? -swing : swing; });
+        activeForm.arms.forEach((arm, index) => {
+          const attack = data.mode === 'smash' ? -1.15 : data.mode === 'attack' ? (index ? -0.85 : 0.4) : 0;
+          arm.rotation.x = (index ? swing : -swing) + attack;
+          if (data.dashing) arm.rotation.z = index ? -0.45 : 0.45;
+          else arm.rotation.z = 0;
+        });
+        if (activeForm.aura) {
+          activeForm.aura.visible = !!data.dashing || !!moving;
+          activeForm.aura.rotation.z = time * 2.5;
+          activeForm.aura.scale.setScalar(data.dashing ? 1.35 : 1 + Math.sin(time * 3) * 0.08);
+        }
+        if (activeForm.shockwave) {
+          activeForm.shockwave.visible = data.mode === 'smash';
+          activeForm.shockwave.scale.setScalar(data.mode === 'smash' ? 1 + Math.sin(time * 16) * 0.28 : 1);
+        }
+        if (activeForm.special && data.type === 'ranger') activeForm.special.scale.setScalar(0.9 + Math.sin(time * 5) * 0.12);
+        if (activeForm.special && data.type === 'boss') activeForm.special.scale.setScalar(data.mode === 'smash' ? 1.25 : data.bossPhase === 3 ? 1.18 : 1);
+      }
       state.previousPosition = { x: p.x, z: p.z };
+    });
+    sync(demonProjectiles, snapshot.projectiles, data => {
+      const group = new THREE.Group();
+      group.name = 'demonProjectile';
+      const glow = mesh(group, sphere, data.kind === 'poison' ? poisonProjectile : darkProjectile, 0, 0, 0, 0.32, 0.32, 0.32);
+      glow.name = 'projectileGlow';
+      const trail = mesh(group, shadowAuraGeometry, data.kind === 'poison' ? poisonProjectile : darkProjectile, 0, 0, 0, 0.42, 0.42, 0.42);
+      trail.rotation.x = Math.PI / 2;
+      scene.add(group);
+      return group;
+    }, (group, data) => {
+      group.position.set(number(data.x) - 100, 1.15, number(data.y) - 100);
+      group.rotation.y = Math.atan2(number(data.velocityX), number(data.velocityY));
+      group.children[0].scale.setScalar(data.kind === 'poison' ? 0.32 : 0.42);
+      group.children[1].rotation.z += dt * 5;
     });
     sync(loot, snapshot.loot, () => {
       const group = new THREE.Group();
@@ -563,8 +773,17 @@ export function createWorld({ THREE, container, canvas, islandRadius = 80, theme
       const hit = cameraRay.intersectObjects(cameraObstacles, true)[0];
       if (hit) desiredCamera.copy(cameraTarget).addScaledVector(cameraDirection, Math.max(0.2, hit.distance - 0.3));
       desiredCamera.y = Math.max(0.35, desiredCamera.y);
-      if (!cameraReady || hit) camera.position.copy(desiredCamera);
+      if (!cameraReady) camera.position.copy(desiredCamera);
       else camera.position.lerp(desiredCamera, 1 - Math.exp(-8 * dt));
+      camera.position.y = Math.max(0.35, camera.position.y);
+      cameraDirection.subVectors(camera.position, cameraTarget);
+      const currentDistance = cameraDirection.length();
+      if (currentDistance > 0) {
+        cameraRay.set(cameraTarget, cameraDirection.normalize());
+        cameraRay.far = currentDistance;
+        const obstruction = cameraRay.intersectObjects(cameraObstacles, true)[0];
+        if (obstruction) camera.position.copy(cameraTarget).addScaledVector(cameraDirection, Math.max(0.2, obstruction.distance - 0.3));
+      }
       cameraReady = true;
     }
     camera.lookAt(cameraTarget);
@@ -587,5 +806,5 @@ export function createWorld({ THREE, container, canvas, islandRadius = 80, theme
     loot.clear();
   };
   resize();
-  return { scene, camera, renderer, render, resize, dispose, raycastShot, showShot, setTargetHighlight: id => { highlightedId = id ?? null; }, resetCamera: () => { cameraReady = false; } };
+  return { scene, camera, renderer, render, resize, setQuality, dispose, raycastShot, showShot, setTargetHighlight: id => { highlightedId = id ?? null; }, resetCamera: () => { cameraReady = false; } };
 }

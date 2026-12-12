@@ -4,9 +4,11 @@ import { SurvivalAudio } from './audio.js'
 import { getProfile } from '../../profile.js'
 import { saveResult } from '../../shared/scores.js'
 import { createGame, stepGame, RULES } from './engine.js'
+import { createRenderMotion } from './render-motion.js'
+import { cameraRelativeMovement } from './controls.js'
 import { createWorld } from './world.js'
 import { createJeep, enterJeep, exitJeep, updateJeep, JEEP } from './vehicle.js'
-import { getC9SurvivalProgress, getC9SurvivalMissions, recordC9SurvivalMissionRun, recordC9SurvivalRun, updateC9SurvivalSettings } from './progress.js'
+import { getC9SurvivalProgress, getC9SurvivalMissions, recordC9SurvivalMissionRun, recordC9SurvivalRun, completeC9SurvivalLevel, updateC9SurvivalSettings } from './progress.js'
 import { CAMPAIGN_LEVELS, getC9SurvivalCampaign, recordC9SurvivalCampaignResult, resetC9SurvivalCampaign } from './campaign.js'
 import './game.css'
 
@@ -21,15 +23,16 @@ export function openC9Survival(onClose = () => {}) {
   root.setAttribute('aria-modal', 'true')
   root.setAttribute('aria-label', 'C9 Survival')
   root.innerHTML = `<div class="c9-world"></div><header class="c9-header"><strong>C9 <span>SURVIVAL</span></strong><button data-action="close" aria-label="Close C9 Survival">×</button></header>
-    <div class="c9-hud" hidden><div class="c9-stats"><span>PLAYER <b data-stat="player"></b></span><span>HEALTH <b data-stat="health"></b><progress data-health max="100" value="100" aria-label="Player health"></progress></span><span data-stat="damage" role="status"></span><span>MOVE <b data-stat="movement"></b></span><span>WEAPON <b data-stat="weapon"></b></span><span>AMMO <b data-stat="ammo"></b></span><span>PLAYERS LEFT <b data-stat="bots"></b></span><span>ELIMINATIONS <b data-stat="kills"></b></span><span>TIME <b data-stat="time"></b></span><span>ZONE <b data-stat="zone"></b></span><span data-stat="target"></span></div><div class="c9-map-wrap"><svg class="c9-map" viewBox="0 0 200 200" role="img" aria-label="Minimap: cyan player, red bots, yellow loot, white safe zone"></svg><small>YOU · BOTS · LOOT · ZONE</small></div><div class="c9-hud-actions"><button data-action="inventory">INVENTORY</button><button data-action="pause">PAUSE</button></div></div>
+    <div class="c9-hud" hidden><div class="c9-stats"><span>PLAYER <b data-stat="player"></b></span><span>HEALTH <b data-stat="health"></b><progress data-health max="100" value="100" aria-label="Player health"></progress></span><span data-stat="damage" role="status"></span><span>MOVE <b data-stat="movement"></b></span><span>WEAPON <b data-stat="weapon"></b></span><span>AMMO <b data-stat="ammo"></b></span><span>PLAYERS LEFT <b data-stat="bots"></b></span><span>ELIMINATIONS <b data-stat="kills"></b></span><span>LEVEL <b data-stat="level"></b></span><span>XP <b data-stat="xp"></b></span><span>SCORE <b data-stat="score"></b></span><span>TIME <b data-stat="time"></b></span><span>ZONE <b data-stat="zone"></b></span><span data-stat="target"></span></div><div class="c9-map-wrap"><svg class="c9-map" viewBox="0 0 200 200" role="img" aria-label="Minimap: cyan player, red bots, yellow loot, white safe zone"></svg><small>YOU · BOTS · LOOT · ZONE</small></div><div class="c9-hud-actions"><button data-action="inventory">INVENTORY</button><button data-action="pause">PAUSE</button></div></div>
     <div class="c9-full-map" hidden aria-label="Full map"><div class="c9-full-map-card"><div class="c9-full-map-heading"><strong>ISLAND MAP</strong><button data-action="map" aria-label="Close map">CLOSE · M</button></div><svg class="c9-full-map-svg" viewBox="0 0 200 200" role="img" aria-label="Map showing player, living bots, loot, and safe zones"></svg><div class="c9-map-legend"><span class="c9-legend-player">● YOU</span><span class="c9-legend-bot">● BOTS</span><span class="c9-legend-loot">● LOOT</span><span>◯ CURRENT ZONE</span><span class="c9-legend-next">◯ NEXT ZONE</span></div><p class="c9-map-status" role="status"></p></div></div>
     <div class="c9-crosshair" hidden aria-hidden="true">+</div><div class="c9-pickup" hidden role="status"></div>
-    <div class="c9-touch" hidden aria-label="Touch controls"><div class="c9-orientation">Rotate your device for landscape play</div><div class="c9-joystick" data-joystick aria-label="Move joystick"><span></span></div><div class="c9-actions"><button data-control="jump">JUMP</button><button data-control="sprint">SPRINT</button><button data-control="aim">AIM</button><button data-control="reload">RELOAD</button><button data-control="pickup">PICK UP</button><button data-control="drop">DROP</button><button data-control="melee">MELEE</button><button data-control="shoot">FIRE</button></div></div><div class="c9-panel" data-panel></div>`
+    <div class="c9-touch" hidden aria-label="Touch controls"><div class="c9-orientation">Rotate your device for landscape play</div><div class="c9-joystick" data-joystick aria-label="Move joystick"><span></span></div><div class="c9-actions"><button data-control="jump" aria-label="Jump">JUMP</button><button data-control="sprint" aria-label="Sprint">SPRINT</button><button data-control="aim" aria-label="Aim">AIM</button><button data-control="reload" aria-label="Reload">RELOAD</button><button data-control="pickup" aria-label="Pick up or enter vehicle">PICK UP</button><button data-control="drop" aria-label="Drop item">DROP</button><button data-control="melee" aria-label="Melee attack">MELEE</button><button data-control="shoot" aria-label="Fire weapon">FIRE</button><button data-control="left" data-vehicle-control="steer-left" aria-label="Steer left" hidden>LEFT</button><button data-control="right" data-vehicle-control="steer-right" aria-label="Steer right" hidden>RIGHT</button><button data-control="up" data-vehicle-control="accelerate" aria-label="Accelerate" hidden>GO</button><button data-control="down" data-vehicle-control="reverse" aria-label="Brake and reverse" hidden>REV</button><button data-control="jump" data-vehicle-control="handbrake" aria-label="Handbrake" hidden>BRAKE</button><button data-control="pickup" data-vehicle-control="exit" aria-label="Exit vehicle" hidden>EXIT</button></div></div><div class="c9-panel" data-panel></div>`
   document.body.append(root)
   const container = root.querySelector('.c9-world'), panel = root.querySelector('[data-panel]')
   const hud = root.querySelector('.c9-hud'), touch = root.querySelector('.c9-touch')
   const crosshair = root.querySelector('.c9-crosshair'), pickupPrompt = root.querySelector('.c9-pickup')
   const stats = Object.fromEntries([...root.querySelectorAll('[data-stat]')].map(el => [el.dataset.stat, el]))
+  for (const [name, element] of Object.entries(stats)) element.closest('span')?.setAttribute('data-stat-item', name)
   const minimap = root.querySelector('.c9-map')
   const fullMap = root.querySelector('.c9-full-map'), fullMapSvg = root.querySelector('.c9-full-map-svg'), mapStatus = root.querySelector('.c9-map-status')
   const mapButton = document.createElement('button')
@@ -47,12 +50,23 @@ export function openC9Survival(onClose = () => {}) {
   hud.append(debug)
   const matchStatus = document.createElement('span')
   hud.querySelector('.c9-stats').append(matchStatus)
+  const waveStatus = document.createElement('span')
+  waveStatus.setAttribute('role', 'status'); hud.querySelector('.c9-stats').append(waveStatus)
+  const waveIntro = document.createElement('div')
+  waveIntro.className = 'c9-wave-intro'; waveIntro.setAttribute('role', 'status'); waveIntro.hidden = true
+  hud.append(waveIntro)
+  const bossHealth = document.createElement('div')
+  bossHealth.className = 'c9-boss-health'; bossHealth.setAttribute('role', 'group'); bossHealth.setAttribute('aria-label', 'Boss health'); bossHealth.hidden = true
+  const bossName = document.createElement('strong')
+  const bossProgress = document.createElement('progress'); bossProgress.max = 100; bossProgress.value = 100; bossProgress.setAttribute('aria-label', 'Boss health')
+  const bossValue = document.createElement('span')
+  bossHealth.append(bossName, bossProgress, bossValue); hud.append(bossHealth)
   debugButton.addEventListener('click', () => { debug.hidden = !debug.hidden; debugButton.setAttribute('aria-pressed', String(!debug.hidden)) })
   const joystick = root.querySelector('[data-joystick]'), stick = joystick.firstElementChild
   stats.player.textContent = profile.name
   let world, audio
   try {
-    world = createWorld({ THREE, container, islandRadius: 145 })
+    world = createWorld({ THREE, container, islandRadius: 145, quality: settings.graphicsQuality })
     audio = new SurvivalAudio()
   } catch (error) { world?.dispose(); root.remove(); throw error }
   world.renderer.domElement.tabIndex = -1
@@ -62,39 +76,61 @@ export function openC9Survival(onClose = () => {}) {
   }
   applyAudio()
   let state = createGame(), screen = 'menu', frame = 0, last = 0, closed = false, lastMapUpdate = 0
-  let selectedLevel = 1, worldTheme = 'forest'
+  const renderMotion = createRenderMotion()
+  renderMotion.reset(state)
+  let selectedLevel = 1, selectedWaveLevel = settings.unlockedLevel, worldTheme = 'forest', waveMode = false, waveScore = 0, savedWave = 0, noticeKey = '', noticeTimer = 0
   let jeep = createJeep({ x: 106, y: 100 }), vehicleSteering = 0
   let shots = 0, hits = 0, mouse = null, mouseHeld = false
   let matchSeed = '', pendingSlot, settingsReturn = 'menu', musicRequest = 0
   let cameraYaw = 0, cameraPitch = 0.35, cameraDistance = 11, rotating = false, rotationX = 0, rotationY = 0
-  let joystickPointer = null, lookPointer = null, stickX = 0, stickY = 0, lockPending = false
+  let aimDirectionX = 0, aimDirectionY = -1
+  const cameraForward = new THREE.Vector3()
+  let joystickPointer = null, lookPointer = null, stickX = 0, stickY = 0, lockPending = false, touchDriving = false
   let playerRotation = 0, playerAnimation = 'idle', damageTime = 0, muzzleTime = 0
   let aimResult = null, lastShot = null, hitTime = 0
   const keys = new Set(), pointers = new Map(), queued = new Set()
   const clearInput = () => { keys.clear(); pointers.clear(); queued.clear(); touch.querySelectorAll('.is-pressed').forEach(button => button.classList.remove('is-pressed')); mouseHeld = false; rotating = false; pendingSlot = undefined; joystickPointer = null; lookPointer = null; stickX = 0; stickY = 0; stick.style.transform = ''; if (document.pointerLockElement === world.renderer.domElement) document.exitPointerLock() }
+  function syncVehicleControls() {
+    const driving = jeep.occupied
+    if (driving === touchDriving) return
+    touchDriving = driving
+    touch.classList.toggle('is-driving', driving)
+    for (const button of touch.querySelectorAll('[data-vehicle-control]')) button.hidden = !driving
+    for (const button of touch.querySelectorAll('[data-control="pickup"]')) button.hidden = driving ? !button.hasAttribute('data-vehicle-control') : button.hasAttribute('data-vehicle-control')
+    pointers.clear(); keys.clear(); queued.clear(); mouseHeld = false; rotating = false
+    touch.querySelectorAll('.is-pressed').forEach(button => button.classList.remove('is-pressed'))
+    joystickPointer = null; stickX = 0; stickY = 0; stick.style.transform = ''
+  }
   function interactVehicle() {
     if (screen !== 'playing' || !fullMap.hidden || state.player.health <= 0) return false
     if (jeep.occupied) {
       const position = exitJeep(jeep)
       if (position) {
         Object.assign(state.player, position, { velocityX: 0, velocityY: 0 })
+        renderMotion.reset(state)
         jeep.speed = 0; cameraYaw = jeep.heading + Math.PI; keys.delete('KeyC'); mouseHeld = false; queued.delete('shoot')
+        syncVehicleControls()
       }
       return true
     }
     if (!enterJeep(jeep, state.player)) return false
     Object.assign(state.player, { x: jeep.x, y: jeep.y, velocityX: 0, velocityY: 0, height: 0, verticalVelocity: 0 })
+    renderMotion.reset(state)
     keys.delete('KeyC'); mouseHeld = false; queued.delete('shoot'); queued.delete('pickup')
+    syncVehicleControls()
     return true
   }
-  function setMap(open) { fullMap.hidden = !open; mapButton.setAttribute('aria-expanded', String(open)); if (open) { clearInput(); crosshair.hidden = true; pickupPrompt.hidden = true; renderMap(); fullMap.querySelector('button').focus() } else if (screen === 'playing') { crosshair.hidden = false; world.renderer.domElement.focus() } }
+  function setMap(open) { fullMap.hidden = !open; mapButton.setAttribute('aria-expanded', String(open)); if (open) { clearInput(); touch.hidden = true; crosshair.hidden = true; pickupPrompt.hidden = true; renderMap(); fullMap.querySelector('button').focus() } else if (screen === 'playing') { touch.hidden = false; crosshair.hidden = false; world.renderer.domElement.focus() } }
   const stopMusic = () => { musicRequest++; audio.stopMusic() }
-  const startMusic = () => { const request = ++musicRequest; audio.unlock().then(() => { if (!closed && screen === 'playing' && request === musicRequest) audio.startMusic('environment') }) }
+  const startMusic = (track = 'environment') => { const request = ++musicRequest; audio.unlock().then(() => { if (!closed && screen === 'playing' && request === musicRequest) audio.startMusic(track) }) }
   const show = html => { gsap.killTweensOf(panel); panel.innerHTML = html; panel.hidden = false; gsap.fromTo(panel, { opacity: 0, y: 12 }, { opacity: 1, y: 0, duration: 0.25 }); panel.querySelector('button, input')?.focus() }
   function menu() {
     screen = 'menu'; setMap(false); clearInput(); hud.hidden = true; touch.hidden = true; crosshair.hidden = true; pickupPrompt.hidden = true; stopMusic()
     const missions = getC9SurvivalMissions()
     show(`<p class="c9-kicker">OFFLINE · ${RULES.bots} BOTS</p><h1>C9 SURVIVAL</h1><p>Be the last survivor. Press E near loot or a vehicle to interact; stay inside the shrinking zone.</p><p>Best score: ${settings.highScore.toLocaleString()} · XP: ${settings.xp.toLocaleString()}</p><p>Survival record: ${Math.floor(missions.bestSurvivalSeconds)}s · Total eliminations: ${missions.totalKills.toLocaleString()} · Weapon types collected: ${missions.collectedWeapons.length}</p><label class="c9-seed">HOST SEED <input data-seed type="number" min="0" max="4294967295" step="1" placeholder="Random" value="${matchSeed}"></label><p class="c9-seed-error" data-seed-error role="alert" hidden>Enter a whole number from 0 to 4294967295, or leave blank for random.</p><div class="c9-buttons"><button data-action="start">START ${CAMPAIGN_LEVELS[selectedLevel - 1].name.toUpperCase()}</button><button data-action="levels">SELECT LEVEL</button><button data-action="settings">SETTINGS</button></div><small>WASD / arrows move or drive · Shift sprint · Space jump / handbrake · C or click fire · Right mouse aims · E interact / enter / exit · G drop · R reload · F melee · 1/2/3 switch slots · Tab inventory · Esc releases mouse, then pauses. Touch: joystick moves; drag the world to look.</small>`)
+    const wavesButton = document.createElement('button')
+    wavesButton.dataset.action = 'start-waves'; wavesButton.textContent = settings.unlockedLevel > 1 ? `CONTINUE WAVES · LEVEL ${settings.unlockedLevel}` : 'ENEMY WAVES'
+    panel.querySelector('.c9-buttons').append(wavesButton)
   }
   function levels() {
     const campaign = getC9SurvivalCampaign()
@@ -109,45 +145,48 @@ export function openC9Survival(onClose = () => {}) {
       matchSeed = value
     }
     const level = CAMPAIGN_LEVELS[selectedLevel - 1]
-    if (!level || selectedLevel > getC9SurvivalCampaign().unlockedLevel) { levels(); return }
+    if (!level || (!waveMode && selectedLevel > getC9SurvivalCampaign().unlockedLevel)) { levels(); return }
     setMap(false); clearInput(); stopMusic()
     if (worldTheme !== level.theme) {
-      const nextWorld = createWorld({ THREE, container, islandRadius: 145, theme: level.theme })
+      const nextWorld = createWorld({ THREE, container, islandRadius: 145, theme: level.theme, quality: settings.graphicsQuality })
       world.dispose(); world = nextWorld; worldTheme = level.theme; world.renderer.domElement.tabIndex = -1
     }
-    state = createGame({ seed: matchSeed === '' ? Math.floor(Math.random() * 0x100000000) : Number(matchSeed), zone: level.zone }); jeep = createJeep({ x: 106, y: 100 }); vehicleSteering = 0; shots = 0; hits = 0; pendingSlot = undefined
+    state = createGame({ seed: matchSeed === '' ? Math.floor(Math.random() * 0x100000000) : Number(matchSeed), zone: level.zone, waves: waveMode, waveLevel: selectedWaveLevel }); renderMotion.reset(state); jeep = createJeep({ x: 106, y: 100 }); syncVehicleControls(); vehicleSteering = 0; shots = 0; hits = 0; pendingSlot = undefined; waveScore = 0; savedWave = state.wave?.completed ?? 0; noticeKey = ''; clearTimeout(noticeTimer); waveIntro.hidden = true; bossHealth.hidden = true
     clearInput(); mouse = null; cameraYaw = 0; cameraPitch = 0.35; cameraDistance = 11; playerRotation = 0; playerAnimation = 'idle'; damageTime = 0; muzzleTime = 0; hitTime = 0; aimResult = null; lastShot = null; root.querySelectorAll('.c9-damage-number').forEach(node => node.remove()); world.setTargetHighlight(null); screen = 'playing'; last = 0; panel.hidden = true; hud.hidden = false; touch.hidden = false; crosshair.hidden = false
     world.resetCamera(); world.renderer.domElement.focus(); startMusic()
   }
   function pause() {
     if (screen !== 'playing') return
-    screen = 'paused'; setMap(false); clearInput(); crosshair.hidden = true; pickupPrompt.hidden = true; stopMusic()
+    screen = 'paused'; setMap(false); clearInput(); touch.hidden = true; crosshair.hidden = true; pickupPrompt.hidden = true; stopMusic()
     show('<p class="c9-kicker">MATCH PAUSED</p><h1>PAUSED</h1><div class="c9-buttons"><button data-action="resume">RESUME</button><button data-action="start">RESTART MATCH</button><button data-action="settings">SETTINGS</button><button data-action="menu">MAIN MENU</button></div><small>Restarting or leaving discards this run.</small>')
   }
   function inventory() {
     if (screen !== 'playing') return
-    screen = 'inventory'; setMap(false); clearInput(); crosshair.hidden = true; pickupPrompt.hidden = true; stopMusic()
+    screen = 'inventory'; setMap(false); clearInput(); touch.hidden = true; crosshair.hidden = true; pickupPrompt.hidden = true; stopMusic()
     show(`<p class="c9-kicker">MATCH PAUSED</p><h1>INVENTORY</h1><div class="c9-inventory"><span>HEALTH <b>${Math.ceil(state.player.health)} / ${RULES.health}</b></span>${state.player.slots.map((name, index) => { const item = name ? (name === state.player.weapon ? state.player : state.player.inventory[name]) : null; return `<button data-action="weapon" data-slot="${index}" ${name ? '' : 'disabled'}>${index + 1} · ${name ? name.toUpperCase() : 'EMPTY'} ${item ? `· ${item.ammo} / ${item.reserve}${name === state.player.weapon ? ' · EQUIPPED' : ''}` : ''}</button>` }).join('')}</div><p>Select a weapon to equip and resume.</p><button data-action="resume">RESUME</button>`)
   }
   function finish() {
     screen = 'result'; setMap(false); clearInput(); hud.hidden = true; touch.hidden = true; crosshair.hidden = true; pickupPrompt.hidden = true; stopMusic()
     if (state.status === 'victory') audio.victory(); else audio.defeat()
-    const score = state.player.kills * 100 + Math.floor(state.elapsed), xp = state.player.kills * 10 + Math.floor(state.elapsed / 10)
+    const score = state.player.kills * 100 + Math.floor(state.elapsed) + waveScore, xp = state.player.kills * 10 + Math.floor(state.elapsed / 10)
     const warnings = []
     try { settings = recordC9SurvivalRun({ score, xp }) } catch (error) { console.error(error); warnings.push('Progress could not be saved.') }
     try { recordC9SurvivalMissionRun({ survivalSeconds: state.elapsed, kills: state.player.kills, collectedWeapons: Object.keys(state.player.inventory).filter(name => name !== 'pistol') }) } catch (error) { console.error(error); warnings.push('Survival records could not be saved.') }
-    try { saveResult('c9-survival', { score, enemiesDefeated: state.player.kills, level: selectedLevel, time: state.elapsed, shots: state.player.shots ?? shots, hits: state.player.hits ?? hits }) } catch (error) { console.error(error); warnings.push('Shared result could not be saved.') }
+    try { saveResult('c9-survival', { score, enemiesDefeated: state.player.kills, level: state.wave?.level ?? selectedLevel, time: state.elapsed, shots: state.player.shots ?? shots, hits: state.player.hits ?? hits }) } catch (error) { console.error(error); warnings.push('Shared result could not be saved.') }
     let nextUnlocked = false
-    try { const campaign = recordC9SurvivalCampaignResult(selectedLevel, { status: state.status, score, survivalSeconds: state.elapsed, eliminations: state.player.kills }); nextUnlocked = state.status === 'victory' && selectedLevel < CAMPAIGN_LEVELS.length && campaign.unlockedLevel > selectedLevel } catch (error) { console.error(error); warnings.push('Campaign progress could not be saved.') }
+    if (!waveMode) try { const campaign = recordC9SurvivalCampaignResult(selectedLevel, { status: state.status, score, survivalSeconds: state.elapsed, eliminations: state.player.kills }); nextUnlocked = state.status === 'victory' && selectedLevel < CAMPAIGN_LEVELS.length && campaign.unlockedLevel > selectedLevel } catch (error) { console.error(error); warnings.push('Campaign progress could not be saved.') }
     const accuracy = state.player.shots ? Math.round(state.player.hits / state.player.shots * 100) : 0
-    show(`<p class="c9-kicker">${state.status === 'victory' ? 'VICTORY' : 'DEFEAT'} · ${CAMPAIGN_LEVELS[selectedLevel - 1].name.toUpperCase()}</p><h1>${score.toLocaleString()} POINTS</h1><p>${state.player.kills} eliminations · ${Math.floor(state.elapsed)} seconds · ${accuracy}% accuracy · ${xp} XP</p><p>Score = 100 per elimination + 1 per second survived.</p>${warnings.map(w => `<p>${w}</p>`).join('')}<div class="c9-buttons">${nextUnlocked ? '<button data-action="next-level">NEXT LEVEL</button>' : ''}<button data-action="start">REPLAY LEVEL</button><button data-action="menu">MAIN MENU</button></div>`)
+    show(`<p class="c9-kicker">${state.status === 'victory' ? 'VICTORY' : 'DEFEAT'} · ${waveMode ? 'ENEMY WAVES' : CAMPAIGN_LEVELS[selectedLevel - 1].name.toUpperCase()}</p><h1>${score.toLocaleString()} POINTS</h1><p>${state.player.kills} eliminations · ${Math.floor(state.elapsed)} seconds · ${accuracy}% accuracy · ${xp} XP${waveMode ? ' (plus saved wave rewards)' : ''}</p><p>Score = 100 per elimination + 1 per second survived${waveMode ? ' + wave rewards' : ''}.</p>${warnings.map(w => `<p>${w}</p>`).join('')}<div class="c9-buttons">${nextUnlocked ? '<button data-action="next-level">NEXT LEVEL</button>' : ''}<button data-action="start">REPLAY LEVEL</button><button data-action="menu">MAIN MENU</button></div>`)
   }
   const active = name => [...keys].some(code => keyNames[code] === name) || [...pointers.values()].includes(name)
   const validPosition = item => Number.isFinite(item?.x) && Number.isFinite(item?.y)
   const validZone = item => validPosition(item) && Number.isFinite(item.radius) && item.radius >= 0
   const nextZone = zone => zone?.phase === 'complete' ? null : validZone(zone?.next) ? zone.next : validZone({ x: zone?.nextX, y: zone?.nextY, radius: zone?.nextRadius }) ? { x: zone.nextX, y: zone.nextY, radius: zone.nextRadius } : null
   const visualZone = zone => validZone(zone) ? { x: zone.x - RULES.size / 2, z: zone.y - RULES.size / 2, radius: zone.radius } : { visible: false }
-  const visual = actor => ({ id: actor.id, x: actor.x - RULES.size / 2, z: actor.y - RULES.size / 2, alive: actor.health > 0 })
+  const visual = actor => {
+    const deathAge = Number.isFinite(actor.deadAt) ? Math.max(0, state.elapsed - actor.deadAt) : Infinity
+    return { id: actor.id, x: actor.x - RULES.size / 2, z: actor.y - RULES.size / 2, alive: actor.health > 0 || deathAge < 0.8, deathAge }
+  }
   function zoneStatus() {
     const zone = state.zone ?? {}, elapsed = state.elapsed
     const stages = state.zoneConfig?.stages, stage = Number.isInteger(zone.stage) ? zone.stage : -1
@@ -166,9 +205,43 @@ export function openC9Survival(onClose = () => {}) {
     const outside = validPosition(state.player) && validZone(zone) && Math.hypot(state.player.x - zone.x, state.player.y - zone.y) > zone.radius
     return { text: `${label}${remaining != null && phase !== 'complete' ? ` · ${Math.ceil(remaining)}s` : ''}`, outside }
   }
+  function updateWaveHud(wave) {
+    stats.level.textContent = wave ? wave.level : selectedLevel
+    stats.score.textContent = wave ? (waveScore + (wave.phase === 'active' ? wave.earnedScore || 0 : 0)).toLocaleString() : (state.player.kills * 100 + Math.floor(state.elapsed)).toLocaleString()
+    stats.xp.textContent = wave ? (settings.xp + (wave.phase === 'active' ? wave.earnedXp || 0 : 0)).toLocaleString() : settings.xp.toLocaleString()
+    const boss = wave && state.bots.find(bot => bot.enemyClass === 'boss' && bot.health > 0)
+    bossHealth.hidden = !boss
+    if (boss) {
+      const maximum = Math.max(1, boss.maxHealth || boss.health)
+      bossName.textContent = boss.bossName || 'MAHAKAL BOSS'
+      bossProgress.value = Math.max(0, Math.min(100, boss.health / maximum * 100))
+      bossValue.textContent = `${Math.ceil(boss.health)} / ${Math.ceil(maximum)} · PHASE ${boss.ai?.phase || 1}`
+      bossHealth.classList.toggle('final-boss', boss.bossTier === 'final')
+    }
+    if (!wave) { waveStatus.textContent = ''; waveIntro.hidden = true; noticeKey = ''; return }
+    waveStatus.textContent = wave.phase === 'complete'
+      ? `LEVEL ${wave.level} ${wave.name} CLEARED · +${wave.reward.score} SCORE · +${wave.reward.xp} XP · NEXT IN ${Math.ceil(wave.delay)}s`
+      : `LEVEL ${wave.level} ${wave.name} · ROUND ${wave.round} · ${wave.remaining} ENEMIES REMAINING${wave.stage === 'boss' ? ' · BOSS FIGHT' : ''}`
+    const key = wave.phase === 'complete' ? `${wave.level}:complete` : `${wave.level}:${wave.stage}`
+    if (key !== noticeKey) {
+      noticeKey = key
+      clearTimeout(noticeTimer)
+      waveIntro.textContent = wave.phase === 'complete'
+        ? wave.finalBossDefeated ? 'MAHAKAL DEFEATED · FINAL VICTORY — ENDLESS WAR CONTINUES' : `LEVEL ${wave.level} CLEARED · +${wave.reward.xp} XP`
+        : wave.stage === 'boss' ? `${wave.level} · ${boss?.bossName || 'MAHAKAL BOSS'} APPROACHES` : `LEVEL ${wave.level} · ${wave.name}`
+      waveIntro.hidden = false
+      waveIntro.classList.remove('is-visible')
+      void waveIntro.offsetWidth
+      waveIntro.classList.add('is-visible')
+      noticeTimer = setTimeout(() => { waveIntro.classList.remove('is-visible'); waveIntro.hidden = true }, wave.stage === 'boss' ? 3400 : 2800)
+      startMusic(wave.stage === 'boss' ? 'boss' : 'environment')
+    }
+  }
   function render(dt) {
-    const p = visual(state.player)
-    world.render({ player: { ...p, visible: !jeep.occupied, y: Number.isFinite(state.player.height) ? state.player.height : 0, rotation: rotating || active('aim') || muzzleTime > 0 ? Math.atan2(-Math.sin(cameraYaw), -Math.cos(cameraYaw)) : Number.isFinite(state.player.facing) ? state.player.facing : playerRotation, animation: playerAnimation, weapon: state.player.weapon, firing: muzzleTime > 0 }, vehicle: { x: jeep.x - RULES.size / 2, z: jeep.y - RULES.size / 2, rotation: jeep.heading + Math.PI, speed: jeep.speed, steering: vehicleSteering, lights: jeep.occupied }, bots: state.bots.map(bot => ({ ...visual(bot), rotation: Number.isFinite(bot.ai?.facing) ? Math.atan2(Math.cos(bot.ai.facing), Math.sin(bot.ai.facing)) : Number.isFinite(bot.facing) ? bot.facing : Number.isFinite(bot.rotation) ? bot.rotation : undefined, variant: bot.variant, health: bot.health, maxHealth: bot.maxHealth, firing: bot.firing })), loot: state.loot.map(item => ({ id: item.id, x: item.x - RULES.size / 2, z: item.y - RULES.size / 2, type: item.type })), zone: { ...visualZone(state.zone), next: visualZone(nextZone(state.zone)) }, camera: jeep.occupied ? { follow: 'vehicle', pitch: 0.35, distance: 12 + Math.abs(jeep.speed) / JEEP.maxSpeed * 4 } : { yaw: cameraYaw, pitch: cameraPitch, distance: (rotating || active('aim')) ? Math.min(cameraDistance, 6) : cameraDistance, aiming: rotating || active('aim') } }, dt)
+    const rendered = renderMotion.interpolate(state, state.accumulator / RULES.tick)
+    const player = rendered.player
+    const p = visual(player)
+    world.render({ player: { ...p, visible: !jeep.occupied, y: Number.isFinite(player.height) ? player.height : 0, rotation: rotating || active('aim') || muzzleTime > 0 ? Math.atan2(aimDirectionX, aimDirectionY) : Number.isFinite(player.facing) ? player.facing : playerRotation, animation: playerAnimation, weapon: player.weapon, firing: muzzleTime > 0 }, vehicle: { x: jeep.x - RULES.size / 2, z: jeep.y - RULES.size / 2, rotation: jeep.heading + Math.PI, speed: jeep.speed, steering: vehicleSteering, lights: jeep.occupied }, bots: rendered.bots.map(bot => ({ ...visual(bot), rotation: Number.isFinite(bot.ai?.facing) ? Math.atan2(Math.cos(bot.ai.facing), Math.sin(bot.ai.facing)) : Number.isFinite(bot.facing) ? bot.facing : Number.isFinite(bot.rotation) ? bot.rotation : undefined, type: bot.enemyClass, variant: bot.variant, health: bot.health, maxHealth: bot.maxHealth, bossName: bot.bossName, bossTier: bot.bossTier, bossPhase: bot.ai?.phase, mode: bot.ai?.mode, dashing: (bot.ai?.dashTime || 0) > 0, firing: bot.ai?.mode === 'cast' })), projectiles: state.projectiles.map(projectile => ({ ...projectile })), loot: state.loot.map(item => ({ id: item.id, x: item.x - RULES.size / 2, z: item.y - RULES.size / 2, type: item.type })), zone: { ...visualZone(state.zone), next: visualZone(nextZone(state.zone)) }, camera: jeep.occupied ? { follow: 'vehicle', pitch: 0.35, distance: 12 + Math.abs(jeep.speed) / JEEP.maxSpeed * 4 } : { yaw: cameraYaw, pitch: cameraPitch, distance: (rotating || active('aim')) ? Math.min(cameraDistance, 6) : cameraDistance, aiming: rotating || active('aim') } }, dt)
   }
   function renderDebug() {
     if (debug.hidden) return
@@ -208,9 +281,10 @@ export function openC9Survival(onClose = () => {}) {
       if (screen === 'playing') {
         const old = state, shooting = !jeep.occupied && (mouseHeld || active('shoot') || queued.has('shoot')), melee = !jeep.occupied && active('melee')
         const horizontal = Number(active('right')) - Number(active('left')) + stickX, vertical = Number(active('down')) - Number(active('up')) + stickY
-        const moveX = horizontal * Math.cos(cameraYaw) + vertical * Math.sin(cameraYaw)
-        const moveY = vertical * Math.cos(cameraYaw) - horizontal * Math.sin(cameraYaw)
-        const scale = Math.max(1, Math.hypot(moveX, moveY))
+        world.camera.getWorldDirection(cameraForward)
+        const { moveX, moveY } = cameraRelativeMovement(horizontal, vertical, cameraForward, cameraYaw)
+        const aimDirection = cameraRelativeMovement(0, -1, cameraForward, cameraYaw)
+        aimDirectionX = aimDirection.moveX; aimDirectionY = aimDirection.moveY
         vehicleSteering = jeep.occupied ? Number(active('right')) - Number(active('left')) + stickX : 0
         if (jeep.occupied) {
           updateJeep(jeep, { throttle: Number(active('up')) - Number(active('down')) - stickY, steer: vehicleSteering, handbrake: active('jump') }, dt)
@@ -218,7 +292,11 @@ export function openC9Survival(onClose = () => {}) {
         }
         const selectedWeapon = state.player.slots?.[pendingSlot] ?? state.player.weapon
         aimResult = jeep.occupied ? null : world.raycastShot(state.weapons[selectedWeapon]?.range ?? 200)
-        state = stepGame(state, dt, { moveX: jeep.occupied ? 0 : moveX / scale, moveY: jeep.occupied ? 0 : moveY / scale, sprint: !jeep.occupied && active('sprint'), jump: !jeep.occupied && active('jump'), shoot: shooting, reload: !jeep.occupied && (active('reload') || queued.has('reload')), melee, slot: jeep.occupied ? undefined : pendingSlot, pickup: !jeep.occupied && (active('pickup') || queued.has('pickup')), drop: !jeep.occupied && (active('drop') || queued.has('drop')), aimX: -Math.sin(cameraYaw), aimY: -Math.cos(cameraYaw), shotHitId: aimResult?.enemyId ?? null })
+        state = stepGame(state, dt, { moveX: jeep.occupied ? 0 : moveX, moveY: jeep.occupied ? 0 : moveY, sprint: !jeep.occupied && active('sprint'), jump: !jeep.occupied && active('jump'), shoot: shooting, reload: !jeep.occupied && (active('reload') || queued.has('reload')), melee, slot: jeep.occupied ? undefined : pendingSlot, pickup: !jeep.occupied && (active('pickup') || queued.has('pickup')), drop: !jeep.occupied && (active('drop') || queued.has('drop')), aimX: aimDirectionX, aimY: aimDirectionY, shotHitId: aimResult?.enemyId ?? null })
+        if (state.elapsed !== old.elapsed) {
+          if (state.status === 'running') renderMotion.advance(old)
+          else renderMotion.reset(state)
+        }
         if (state.elapsed !== old.elapsed) queued.clear()
         if (state.player.slots?.[pendingSlot] === state.player.weapon) pendingSlot = undefined
         if (state.player.shots > old.player.shots) {
@@ -249,6 +327,12 @@ export function openC9Survival(onClose = () => {}) {
         const aliveBots = state.bots.filter(b => b.health > 0).length
         stats.bots.textContent = `${aliveBots + (state.player.health > 0 ? 1 : 0)} (${aliveBots} BOTS)`; stats.kills.textContent = state.player.kills
         matchStatus.textContent = `MATCH ${String(state.status ?? 'unknown').toUpperCase()}`
+        const wave = state.wave
+        if (wave && wave.completed > savedWave) {
+          savedWave = wave.completed; waveScore += wave.reward.score
+          try { settings = recordC9SurvivalRun({ score: waveScore, xp: wave.reward.xp }); completeC9SurvivalLevel(wave.completed) } catch (error) { console.error('Wave progress could not be saved', error) }
+        }
+        updateWaveHud(wave)
         stats.time.textContent = `${Math.floor(state.elapsed / 60)}:${String(Math.floor(state.elapsed % 60)).padStart(2, '0')}`
         const zone = state.zone ?? {}, status = zoneStatus()
         stats.zone.textContent = validZone(zone) ? `${status.text} · ${Math.ceil(zone.radius)}${status.outside ? ' · OUTSIDE!' : ''}` : 'UNAVAILABLE'
@@ -314,18 +398,19 @@ export function openC9Survival(onClose = () => {}) {
     }
     if (event.pointerType === 'mouse' && document.pointerLockElement !== world.renderer.domElement) mouse = { x: event.clientX, y: event.clientY }
   }
-  function pointerup(event) { const control = pointers.get(event.pointerId); pointers.delete(event.pointerId); if (control && ![...pointers.values()].includes(control)) touch.querySelector(`[data-control="${control}"]`)?.classList.remove('is-pressed'); if (event.pointerId === joystickPointer) { joystickPointer = null; stickX = 0; stickY = 0; stick.style.transform = '' } if (event.pointerId === lookPointer) lookPointer = null; if (event.pointerType === 'mouse') { if (event.button === 2 || event.type !== 'pointerup') rotating = false; if (event.button === 0 || event.type !== 'pointerup') mouseHeld = false } }
+  function pointerup(event) { const control = pointers.get(event.pointerId); pointers.delete(event.pointerId); if (control && ![...pointers.values()].includes(control)) touch.querySelectorAll(`[data-control="${control}"]`).forEach(button => button.classList.remove('is-pressed')); if (event.pointerId === joystickPointer) { joystickPointer = null; stickX = 0; stickY = 0; stick.style.transform = '' } if (event.pointerId === lookPointer) lookPointer = null; if (event.pointerType === 'mouse') { if (event.button === 2 || event.type !== 'pointerup') rotating = false; if (event.button === 0 || event.type !== 'pointerup') mouseHeld = false } }
   function lockchange() { lockPending = false; mouseHeld = false; if (screen !== 'playing' && document.pointerLockElement === world.renderer.domElement) document.exitPointerLock() }
   function wheel(event) { if (screen === 'playing' && event.target === world.renderer.domElement) { event.preventDefault(); cameraDistance = Math.max(5, Math.min(20, cameraDistance + event.deltaY * 0.01)) } }
   function contextmenu(event) { if (event.target === world.renderer.domElement) event.preventDefault() }
-  function resume() { if (screen !== 'paused' && screen !== 'inventory') return; screen = 'playing'; panel.hidden = true; crosshair.hidden = false; last = 0; world.renderer.domElement.focus(); startMusic() }
+  function resume() { if (screen !== 'paused' && screen !== 'inventory') return; screen = 'playing'; panel.hidden = true; touch.hidden = false; crosshair.hidden = false; last = 0; world.renderer.domElement.focus(); startMusic() }
   function showPause() { screen = 'playing'; pause() }
   function click(event) {
     switch (event.target.closest('[data-action]')?.dataset.action) {
       case 'close': close(); break
-      case 'start': start(); break
+      case 'start': if (screen === 'menu') waveMode = false; else if (waveMode) selectedWaveLevel = state.wave ? state.wave.level + Number(state.wave.phase === 'complete') : settings.unlockedLevel; start(); break
+      case 'start-waves': waveMode = true; selectedWaveLevel = settings.unlockedLevel; start(); break
       case 'levels': levels(); break
-      case 'select-level': { const level = Number(event.target.closest('[data-level]')?.dataset.level); if (Number.isInteger(level) && level >= 1 && level <= getC9SurvivalCampaign().unlockedLevel && level <= CAMPAIGN_LEVELS.length) { selectedLevel = level; start() } break }
+      case 'select-level': { const level = Number(event.target.closest('[data-level]')?.dataset.level); if (Number.isInteger(level) && level >= 1 && level <= getC9SurvivalCampaign().unlockedLevel && level <= CAMPAIGN_LEVELS.length) { selectedLevel = level; waveMode = false; start() } break }
       case 'next-level': if (screen === 'result' && state.status === 'victory' && selectedLevel < getC9SurvivalCampaign().unlockedLevel) { selectedLevel++; start() } break
       case 'reset-campaign': screen = 'reset-campaign'; show('<h1>RESET CAMPAIGN?</h1><p>This removes campaign unlocks and records only. Your profile and other game progress remain intact.</p><div class="c9-buttons"><button data-action="confirm-reset-campaign">RESET CAMPAIGN</button><button data-action="levels">CANCEL</button></div>'); break
       case 'confirm-reset-campaign': if (screen === 'reset-campaign') { resetC9SurvivalCampaign(); selectedLevel = 1; levels() } break
@@ -335,28 +420,34 @@ export function openC9Survival(onClose = () => {}) {
       case 'map': if (screen === 'playing') setMap(fullMap.hidden); break
       case 'weapon': { const slot = Number(event.target.closest('[data-slot]')?.dataset.slot); if (screen === 'inventory' && state.player.slots[slot]) { pendingSlot = slot; resume() } break }
       case 'resume': resume(); break
-      case 'settings': settingsReturn = screen === 'paused' ? 'paused' : 'menu'; screen = 'settings'; show(`<p class="c9-kicker">AUDIO</p><h1>SETTINGS</h1><label><input type="checkbox" data-setting="musicEnabled" ${settings.musicEnabled ? 'checked' : ''}> Music</label><label>Music volume <input type="range" min="0" max="100" data-setting="musicVolume" value="${settings.musicVolume}"></label><label><input type="checkbox" data-setting="effectsEnabled" ${settings.effectsEnabled ? 'checked' : ''}> Effects</label><label>Effects volume <input type="range" min="0" max="100" data-setting="effectsVolume" value="${settings.effectsVolume}"></label><button data-action="settings-back">BACK</button>`); break
+      case 'settings': settingsReturn = screen === 'paused' ? 'paused' : 'menu'; screen = 'settings'; show(`<p class="c9-kicker">AUDIO · DISPLAY</p><h1>SETTINGS</h1><label><input type="checkbox" data-setting="musicEnabled" ${settings.musicEnabled ? 'checked' : ''}> Music</label><label>Music volume <input type="range" min="0" max="100" data-setting="musicVolume" value="${settings.musicVolume}"></label><label><input type="checkbox" data-setting="effectsEnabled" ${settings.effectsEnabled ? 'checked' : ''}> Effects</label><label>Effects volume <input type="range" min="0" max="100" data-setting="effectsVolume" value="${settings.effectsVolume}"></label><label>Graphics quality <select data-setting="graphicsQuality"><option value="auto" ${settings.graphicsQuality === 'auto' ? 'selected' : ''}>Auto · recommended</option><option value="low" ${settings.graphicsQuality === 'low' ? 'selected' : ''}>Low</option><option value="medium" ${settings.graphicsQuality === 'medium' ? 'selected' : ''}>Medium</option><option value="high" ${settings.graphicsQuality === 'high' ? 'selected' : ''}>High</option></select></label><button data-action="settings-back">BACK</button>`); break
       case 'settings-back': if (settingsReturn === 'paused') showPause(); else menu(); break
     }
   }
   function change(event) {
+    if (event.type === 'input' && event.target.tagName === 'SELECT') return
     const key = event.target.dataset.setting; if (!key) return
-    try { settings = updateC9SurvivalSettings({ [key]: event.target.type === 'checkbox' ? event.target.checked : Number(event.target.value) }); applyAudio() } catch (error) { console.error(error) }
+    try {
+      settings = updateC9SurvivalSettings({ [key]: event.target.type === 'checkbox' ? event.target.checked : event.target.tagName === 'SELECT' ? event.target.value : Number(event.target.value) })
+      if (key === 'graphicsQuality') world.setQuality(settings.graphicsQuality)
+      else applyAudio()
+    } catch (error) { console.error(error) }
   }
   const resize = () => world.resize()
   const resizeObserver = typeof ResizeObserver !== 'undefined' ? new ResizeObserver(resize) : null
   resizeObserver?.observe(container)
+  window.visualViewport?.addEventListener('resize', resize)
   const blur = () => { if (screen === 'playing') pause(); else clearInput() }
   const visibility = () => { if (document.hidden) blur() }
   function close() {
     if (closed) return
-    closed = true; cancelAnimationFrame(frame); resizeObserver?.disconnect(); clearInput()
-    window.removeEventListener('keydown', keydown); window.removeEventListener('keyup', keyup); window.removeEventListener('resize', resize); window.removeEventListener('blur', blur); document.removeEventListener('visibilitychange', visibility); document.removeEventListener('pointerlockchange', lockchange); document.removeEventListener('pointerlockerror', lockchange)
-    root.removeEventListener('click', click); root.removeEventListener('input', change); root.removeEventListener('pointerdown', pointerdown); root.removeEventListener('pointermove', pointermove); root.removeEventListener('pointerup', pointerup); root.removeEventListener('pointercancel', pointerup); root.removeEventListener('lostpointercapture', pointerup); root.removeEventListener('wheel', wheel); root.removeEventListener('contextmenu', contextmenu)
+    closed = true; clearTimeout(noticeTimer); cancelAnimationFrame(frame); resizeObserver?.disconnect(); clearInput()
+    window.removeEventListener('keydown', keydown); window.removeEventListener('keyup', keyup); window.removeEventListener('resize', resize); window.visualViewport?.removeEventListener('resize', resize); window.removeEventListener('blur', blur); document.removeEventListener('visibilitychange', visibility); document.removeEventListener('pointerlockchange', lockchange); document.removeEventListener('pointerlockerror', lockchange)
+    root.removeEventListener('click', click); root.removeEventListener('input', change); root.removeEventListener('change', change); root.removeEventListener('pointerdown', pointerdown); root.removeEventListener('pointermove', pointermove); root.removeEventListener('pointerup', pointerup); root.removeEventListener('pointercancel', pointerup); root.removeEventListener('lostpointercapture', pointerup); root.removeEventListener('wheel', wheel); root.removeEventListener('contextmenu', contextmenu)
     gsap.killTweensOf(panel); audio.destroy(); world.dispose(); root.remove(); previous?.focus?.(); onClose()
   }
   window.addEventListener('keydown', keydown); window.addEventListener('keyup', keyup); window.addEventListener('resize', resize); window.addEventListener('blur', blur); document.addEventListener('visibilitychange', visibility); document.addEventListener('pointerlockchange', lockchange); document.addEventListener('pointerlockerror', lockchange)
-  root.addEventListener('click', click); root.addEventListener('input', change); root.addEventListener('pointerdown', pointerdown); root.addEventListener('pointermove', pointermove); root.addEventListener('pointerup', pointerup); root.addEventListener('pointercancel', pointerup); root.addEventListener('lostpointercapture', pointerup); root.addEventListener('wheel', wheel, { passive: false }); root.addEventListener('contextmenu', contextmenu)
+  root.addEventListener('click', click); root.addEventListener('input', change); root.addEventListener('change', change); root.addEventListener('pointerdown', pointerdown); root.addEventListener('pointermove', pointermove); root.addEventListener('pointerup', pointerup); root.addEventListener('pointercancel', pointerup); root.addEventListener('lostpointercapture', pointerup); root.addEventListener('wheel', wheel, { passive: false }); root.addEventListener('contextmenu', contextmenu)
   menu(); frame = requestAnimationFrame(loop)
   return close
 }

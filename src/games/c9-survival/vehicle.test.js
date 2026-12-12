@@ -42,21 +42,43 @@ describe('jeep simulation', () => {
     }
   })
 
-  it('accelerates, brakes, reverses and steers with reverse steering inverted', () => {
-    const jeep = createJeep()
+  it('steers left and right from the follow-camera view without reversing throttle', () => {
+    const right = createJeep(), left = createJeep()
+    enterJeep(right, right); enterJeep(left, left)
+    updateJeep(right, { throttle: 1, steer: 1 }, 1)
+    updateJeep(left, { throttle: 1, steer: -1 }, 1)
+    expect(right.speed).toBeCloseTo(12)
+    expect(right.x).toBeLessThan(100)
+    expect(right.heading).toBeLessThan(0)
+    expect(left.x).toBeGreaterThan(100)
+    expect(left.heading).toBeGreaterThan(0)
+
+    const forward = createJeep(), reverse = createJeep()
+    enterJeep(forward, forward); enterJeep(reverse, reverse)
+    updateJeep(forward, { throttle: 1 }, 1)
+    updateJeep(reverse, { throttle: -1 }, 1)
+    expect(forward.y).toBeGreaterThan(100)
+    expect(reverse.y).toBeLessThan(100)
+    expect(reverse.speed).toBe(-JEEP.maxReverseSpeed)
+
+    const braking = createJeep()
+    enterJeep(braking, braking)
+    updateJeep(braking, { throttle: 1 }, 1)
+    updateJeep(braking, { brake: true }, 1)
+    const heading = braking.heading
+    expect(braking.speed).toBe(0)
+    updateJeep(braking, { throttle: -1, steer: 1 }, 1)
+    expect(braking.heading).toBeGreaterThan(heading)
+    updateJeep(braking, { handbrake: true, throttle: -1 }, 1)
+    expect(braking.speed).toBe(0)
+  })
+
+  it.each([0, Math.PI / 2, Math.PI, -Math.PI / 2])('steers right relative to the follow camera at heading %s', heading => {
+    const jeep = createJeep({ x: 100, y: 100, heading })
     enterJeep(jeep, jeep)
-    updateJeep(jeep, { throttle: 1, steer: 1 }, 1)
-    expect(jeep.speed).toBeCloseTo(12)
-    expect(jeep.x).toBeGreaterThan(100)
-    expect(jeep.heading).toBeGreaterThan(0)
-    updateJeep(jeep, { brake: true }, 1)
-    expect(jeep.speed).toBe(0)
-    const heading = jeep.heading
-    updateJeep(jeep, { throttle: -1, steer: 1 }, 1)
-    expect(jeep.speed).toBe(-JEEP.maxReverseSpeed)
-    expect(jeep.heading).toBeLessThan(heading)
-    updateJeep(jeep, { handbrake: true, throttle: -1 }, 1)
-    expect(jeep.speed).toBe(0)
+    updateJeep(jeep, { throttle: 1, steer: 1 }, 0.6)
+    const dx = jeep.x - 100, dy = jeep.y - 100
+    expect(dx * -Math.cos(heading) + dy * Math.sin(heading)).toBeGreaterThan(0)
   })
 
   it('stops at padded scenery and bounds without tunnelling', () => {

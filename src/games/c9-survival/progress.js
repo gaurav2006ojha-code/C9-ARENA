@@ -3,7 +3,7 @@ import { getProfile } from '../../profile.js'
 const prefix = 'c9-arena-c9-survival-progress:'
 const cache = new Map()
 const metadata = new Map()
-const defaults = { highScore: 0, xp: 0, unlockedLevel: 1, musicEnabled: true, effectsEnabled: true, musicVolume: 100, effectsVolume: 100 }
+const defaults = { highScore: 0, xp: 0, unlockedLevel: 1, musicEnabled: true, effectsEnabled: true, musicVolume: 100, effectsVolume: 100, graphicsQuality: 'auto' }
 
 function nonnegative(value) {
   return Number.isSafeInteger(value) && value >= 0
@@ -23,6 +23,7 @@ function copyMissions(missions) {
 
 function validField(key, value) {
   if (key === 'musicEnabled' || key === 'effectsEnabled') return typeof value === 'boolean'
+  if (key === 'graphicsQuality') return ['auto', 'low', 'medium', 'high'].includes(value)
   if (!nonnegative(value)) return false
   if (key === 'unlockedLevel') return value >= 1
   if (key.endsWith('Volume')) return value <= 100
@@ -110,7 +111,7 @@ export function completeC9SurvivalLevel(level) {
 }
 
 export function updateC9SurvivalSettings(settings) {
-  const keys = ['musicEnabled', 'effectsEnabled', 'musicVolume', 'effectsVolume']
+  const keys = ['musicEnabled', 'effectsEnabled', 'musicVolume', 'effectsVolume', 'graphicsQuality']
   if (settings === null || typeof settings !== 'object' || Array.isArray(settings) ||
     Object.keys(settings).some(key => !keys.includes(key) || !validField(key, settings[key]))) {
     throw new TypeError('Invalid C9 Survival settings')

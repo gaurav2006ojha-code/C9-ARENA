@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from 'vitest'
 import { resolvePlayerMovement, SOLID_FOOTPRINTS } from './collision.js'
-import { createGame, MELEE, RULES, stepGame, WEAPONS } from './engine.js'
+import { createGame, DEMON_PROFILES, ENEMY_CLASSES, MELEE, RULES, stepGame, WEAPONS } from './engine.js'
 
 vi.mock('./collision.js', async importOriginal => ({ ...await importOriginal(), resolvePlayerMovement: vi.fn((x, y, nextX, nextY) => ({ x: nextX, y: nextY })) }))
 
@@ -16,6 +16,112 @@ const isolated = () => {
 }
 
 describe('C9 Survival engine', () => {
+  it('keeps waves opt-in and advances with a persistent completion counter', () => {
+    expect(createGame().wave).toBeUndefined()
+    expect(() => createGame({ waves: 'yes' })).toThrow()
+    expect(() => createGame({ waves: true, waveLevel: 0 })).toThrow()
+    expect(createGame({ waves: true, waveLevel: 5 }).wave).toMatchObject({ level: 5, name: 'FIRST BOSS BATTLE', completed: 4 })
+    const game = createGame({ seed: 3, waves: true })
+    expect(game.wave).toMatchObject({ level: 1, name: 'FIRST NIGHT', stage: 'horde', remaining: 4, phase: 'active', reward: { score: 0, xp: 0 }, completed: 0, delay: 0 })
+    expect(new Set(game.bots.map(bot => bot.enemyClass))).toEqual(new Set(['runner']))
+    game.bots.forEach(bot => { bot.health = 0 })
+    const cleared = stepGame(game, 0.1)
+    expect(cleared.status).toBe('running')
+    expect(cleared.wave).toMatchObject({ level: 1, remaining: 0, phase: 'complete', reward: { score: 100, xp: 50 }, completed: 1, delay: 3 })
+    expect(game.wave.completed).toBe(0)
+    const waiting = stepGame(cleared, 2.9)
+    expect(waiting.wave).toMatchObject({ level: 1, phase: 'complete', completed: 1, delay: 0.1 })
+    const next = stepGame(waiting, 0.1)
+    expect(next.wave).toMatchObject({ level: 2, name: 'BLOOD HUNT', stage: 'horde', remaining: 6, phase: 'active', reward: { score: 100, xp: 50 }, completed: 1, delay: 0 })
+    expect(next.bots.every(bot => bot.health > 0)).toBe(true)
+    expect(Math.min(...next.bots.map(bot => bot.id))).toBeGreaterThan(Math.max(...game.bots.map(bot => bot.id)))
+    next.bots.forEach(bot => { bot.health = 0 })
+    expect(stepGame(next, 0.1).wave).toMatchObject({ level: 2, remaining: 0, phase: 'complete', reward: { score: 200, xp: 100 }, completed: 2, delay: 3 })
+  })
+
+  it('does not award a cleared wave on defeat and keeps deterministic wave states', () => {
+    expect(createGame({ waves: true, seed: 42 })).toEqual(createGame({ waves: true, seed: 42 }))
+    const game = createGame({ waves: true })
+    game.player.health = 0
+    game.bots.forEach(bot => { bot.health = 0 })
+    const result = stepGame(game, 0.1)
+    expect(result.status).toBe('defeat')
+    expect(result.wave).toMatchObject({ remaining: 0, completed: 0, reward: { score: 0, xp: 0 } })
+  })
+
+  it('counts combat eliminations and supports new enemy ids and partitioned ticks', () => {
+    const game = createGame({ waves: true, weapons: { pistol: { damage: 1000 } } })
+    game.bots.forEach(bot => { bot.cooldown = 100 })
+    const target = game.bots[0]
+    const hit = stepGame(game, 0.1, { shoot: true, shotHitId: target.id })
+    expect(hit.wave.remaining).toBe(3)
+    expect(hit.player.kills).toBe(1)
+    expect(hit.bots[0].health).toBe(0)
+    hit.bots.forEach(bot => { bot.health = 0 })
+    const whole = stepGame(hit, 3.1)
+    const split = stepGame(stepGame(hit, 0.1), 3)
+    expect(whole).toEqual(split)
+    expect(whole.wave).toMatchObject({ level: 2, completed: 1, phase: 'active' })
+    expect(() => stepGame(whole, 0.1, { targetId: whole.bots[0].id })).not.toThrow()
+  })
+
+  it('gives wave enemies different starting capabilities and prevents friendly fire', () => {
+    const game = createGame({ waves: true })
+    expect(Object.keys(ENEMY_CLASSES)).toEqual(['runner', 'brute', 'ranger', 'assassin', 'soldier', 'mutant', 'boss'])
+    const [raider, scout] = game.bots
+    scout.enemyClass = 'brute'; scout.speed = ENEMY_CLASSES.brute.speed
+    expect(raider.speed).not.toBe(scout.speed)
+    expect(raider.enemyClass).toBe('runner')
+    Object.assign(raider, { x: 100, y: 120 }); raider.ai.facing = 0
+    Object.assign(scout, { x: 110, y: 120 }); scout.ai.facing = Math.PI
+    game.elapsed = 12
+    const result = stepGame(game, 0.1)
+    expect(result.bots[0].ai.targetId).not.toBe(scout.id)
+    expect(result.bots[1].ai.targetId).not.toBe(raider.id)
+  })
+
+  it('introduces demon families in order and stages boss encounters on levels five and ten', () => {
+    let game = createGame({ waves: true })
+    const seen = new Set()
+    for (let level = 1; level <= 10; level++) {
+      expect(game.wave.level).toBe(level)
+      game.bots.forEach(bot => seen.add(bot.enemyClass))
+      expect(game.bots.some(bot => bot.enemyClass === 'boss')).toBe(level === 8)
+      game.bots.forEach(bot => { bot.health = 0 })
+      game = stepGame(game, 0.1)
+      if (level === 5 || level === 10) {
+        expect(game.wave.stage).toBe('boss')
+        expect(game.bots).toHaveLength(1)
+        seen.add(game.bots[0].enemyClass)
+        game.bots[0].health = 0
+        game = stepGame(game, 0.1)
+      }
+      expect(game.wave.phase).toBe('complete')
+      if (level < 10) { game.wave.delay = 0; game = stepGame(game, 0.1) }
+    }
+    expect(seen).toEqual(new Set(['runner', 'brute', 'ranger', 'assassin', 'boss']))
+  })
+
+  it('uses enemy-specific damage and permits the ranger to engage beyond normal detection range', () => {
+    for (const [type, x] of [['soldier', 85]]) {
+      const game = createGame({ waves: true })
+      game.elapsed = 12
+      game.loot = []
+      game.bots.forEach(bot => { bot.health = 0 })
+      const bot = game.bots[0], spec = ENEMY_CLASSES[type]
+      Object.assign(bot, { x, y: 100, health: spec.health, enemyClass: type, speed: spec.speed, weapon: spec.weapon, ammo: 10, cooldown: 0 })
+      Object.assign(bot.ai, { facing: 0, personality: spec.personality })
+      const result = stepGame(game, 0.1)
+      expect(result.player.health).toBeCloseTo(100 - spec.damage * RULES.botDamageScale)
+      expect(result.bots[0].shots).toBe(1)
+    }
+    const game = createGame({ waves: true })
+    const ranger = game.bots[0]
+    Object.assign(ranger, { x: 30, y: 100, health: ENEMY_CLASSES.ranger.health, enemyClass: 'ranger', speed: ENEMY_CLASSES.ranger.speed })
+    ranger.ai.facing = 0; game.elapsed = 12
+    const result = stepGame(game, 0.1)
+    expect(result.projectiles.some(projectile => projectile.kind === 'poison')).toBe(true)
+  })
   it('runs configured wait and shrink stages with contained target circles', () => {
     const zone = { stages: [{ wait: 0.2, shrink: 0.4, x: 110, y: 100, radius: 50 }, { wait: 0.2, shrink: 0.2, x: 110, y: 110, radius: 20 }], damage: 5, damageInterval: 0.2 }
     const game = createGame({ zone })
@@ -771,5 +877,156 @@ describe('C9 Survival engine', () => {
     expect(result.bots[0].ai).not.toBe(result.bots[1].ai)
     expect(game).toEqual(snapshot)
     expect(stepGame(result, 0.1).bots[0].kills).toBe(1)
+  })
+})
+
+describe('demon wave progression', () => {
+  const clearStage = game => {
+    game.bots.forEach(bot => { bot.health = 0 })
+    return stepGame(game, RULES.tick)
+  }
+  const reachLevel = (game, target) => {
+    game.player.invulnerableUntil = 1e9
+    while (game.wave.level < target) {
+      while (game.wave.phase === 'active') game = clearStage(game)
+      game.wave.delay = 0
+      game = stepGame(game, RULES.tick)
+    }
+    return game
+  }
+
+  it('introduces the four normal demons in order and keeps early waves controlled', () => {
+    let game = createGame({ seed: 29, waves: true })
+    expect(new Set(game.bots.map(bot => bot.enemyClass))).toEqual(new Set(['runner']))
+    expect(game.bots).toHaveLength(4)
+    game = reachLevel(game, 2)
+    expect(new Set(game.bots.map(bot => bot.enemyClass))).toEqual(new Set(['runner', 'brute']))
+    game = reachLevel(game, 3)
+    expect(new Set(game.bots.map(bot => bot.enemyClass))).toEqual(new Set(['runner', 'brute', 'ranger']))
+    game = reachLevel(game, 4)
+    expect(new Set(game.bots.map(bot => bot.enemyClass))).toEqual(new Set(['runner', 'brute', 'ranger', 'assassin']))
+    expect(Math.max(...game.bots.map(bot => bot.health))).toBeLessThan(400)
+  })
+
+  it('stages Mahakal after level five and level ten hordes and awards boss rewards on clear', () => {
+    let game = reachLevel(createGame({ seed: 37, waves: true }), 5)
+    expect(game.wave.stage).toBe('horde')
+    game = clearStage(game)
+    expect(game.wave).toMatchObject({ stage: 'boss', phase: 'active', remaining: 1 })
+    expect(game.bots[0]).toMatchObject({ enemyClass: 'boss', bossName: 'MAHAKAL BOSS' })
+    game.bots[0].health = 0
+    game = stepGame(game, RULES.tick)
+    expect(game.wave.phase).toBe('complete')
+    expect(game.wave.reward.score).toBeGreaterThanOrEqual(5 * 100 + ENEMY_CLASSES.boss.rewardScore)
+    expect(game.wave.reward.xp).toBeGreaterThanOrEqual(5 * 50 + ENEMY_CLASSES.boss.rewardXp)
+
+    game = reachLevel(game, 10)
+    expect(game.wave.stage).toBe('horde')
+    game = clearStage(game)
+    expect(game.wave.stage).toBe('boss')
+    expect(game.bots[0].bossTier).toBe('final')
+  })
+
+  it('has unique demon combat profiles and uses an elite boss as a limited level-eight mini-boss', () => {
+    const names = ['runner', 'brute', 'ranger', 'assassin', 'boss']
+    expect(names.map(name => DEMON_PROFILES[name].name)).toEqual([
+      'Rakshas Runner', 'Mahakay Brute', 'Vishkar Ranged Demon', 'Chhaya Assassin', 'Mahakal Boss',
+    ])
+    expect(new Set(names.map(name => DEMON_PROFILES[name].attack)).size).toBeGreaterThanOrEqual(3)
+    let game = reachLevel(createGame({ seed: 43, waves: true }), 8)
+    const miniBosses = game.bots.filter(bot => bot.enemyClass === 'boss')
+    expect(miniBosses).toHaveLength(1)
+    expect(miniBosses[0].bossTier).toBe('mini')
+    expect(miniBosses[0].health).toBeLessThan(ENEMY_CLASSES.boss.health)
+    expect(miniBosses[0].health).toBeGreaterThan(0)
+  })
+
+  it('advances boss phases at health thresholds and caps later-level scaling', () => {
+    let game = reachLevel(createGame({ seed: 47, waves: true }), 5)
+    game = clearStage(game)
+    const boss = game.bots[0]
+    boss.health = boss.maxHealth * 0.28
+    game = stepGame(game, RULES.tick)
+    expect(game.bots[0].ai.phase).toBe(3)
+    expect(game.bots[0].ai.mode).not.toBe('dead')
+
+    game = reachLevel(game, 11)
+    const living = game.bots.filter(bot => bot.health > 0)
+    expect(living.length).toBeLessThanOrEqual(18)
+    expect(Math.max(...living.map(bot => bot.health / ENEMY_CLASSES[bot.enemyClass].health))).toBeLessThanOrEqual(2.6)
+    expect(Math.max(...living.map(bot => bot.speed / ENEMY_CLASSES[bot.enemyClass].speed))).toBeLessThanOrEqual(1.41)
+    const composition = game.bots.reduce((counts, bot) => { counts[bot.enemyClass] = (counts[bot.enemyClass] || 0) + 1; return counts }, {})
+    game = clearStage(game); game.wave.delay = 0; game = stepGame(game, RULES.tick)
+    const nextComposition = game.bots.reduce((counts, bot) => { counts[bot.enemyClass] = (counts[bot.enemyClass] || 0) + 1; return counts }, {})
+    expect(nextComposition).not.toEqual(composition)
+  })
+
+  it('launches poison projectiles only with clear line of sight and resolves hits over time', () => {
+    const game = createGame({ seed: 53, waves: true })
+    const ranger = game.bots[0]
+    Object.assign(ranger, { enemyClass: 'ranger', x: 110, y: 100, health: ENEMY_CLASSES.ranger.health, ammo: 0, reserve: 0, cooldown: 0 })
+    ranger.ai.facing = Math.PI
+    game.player.invulnerableUntil = 0
+    game.elapsed = 20
+    const launched = stepGame(game, RULES.tick)
+    expect(launched.projectiles.some(projectile => projectile.kind === 'poison')).toBe(true)
+    const impact = stepGame(launched, 1)
+    expect(impact.player.health).toBeLessThan(100)
+    expect(impact.player.poisonedUntil).toBeGreaterThan(impact.elapsed)
+
+    const box = SOLID_FOOTPRINTS[0]
+    const blocked = createGame({ seed: 59, waves: true })
+    const hidden = blocked.bots[0]
+    Object.assign(hidden, { enemyClass: 'ranger', x: box.x - box.halfX - 2, y: box.y, cooldown: 0 })
+    hidden.ai.facing = 0
+    Object.assign(blocked.player, { x: box.x + box.halfX + 2, y: box.y, invulnerableUntil: 0 })
+    blocked.elapsed = 20
+    expect(stepGame(blocked, RULES.tick).projectiles).toHaveLength(0)
+  })
+
+  it('uses fast claws, heavy smashes, shadow bursts and separate boss bolts', () => {
+    const prepare = (type, x) => {
+      const game = createGame({ seed: 61, waves: true })
+      const bot = game.bots[0]
+      game.bots = [bot]; game.wave.remaining = 1; game.elapsed = 20
+      game.player.invulnerableUntil = 0
+      const spec = ENEMY_CLASSES[type]
+      Object.assign(bot, { enemyClass: type, x, y: 100, health: spec.health, maxHealth: spec.health, speed: spec.speed, baseSpeed: spec.speed, damageScale: 1, cooldown: 0, ammo: 0, reserve: 0, weapon: null, inventory: {} })
+      Object.assign(bot.ai, { facing: Math.atan2(100 - bot.y, 100 - bot.x), mode: 'patrol', rangedCooldown: 0, specialCooldown: 0, dashCooldown: 0, dashTime: 0 })
+      return { game, bot }
+    }
+
+    const runner = prepare('runner', 102)
+    const claw = stepGame(runner.game, RULES.tick)
+    expect(claw.player.health).toBeLessThan(100)
+    expect(claw.bots[0].cooldown).toBe(ENEMY_CLASSES.runner.attackCooldown)
+
+    const brute = prepare('brute', 105)
+    const smash = stepGame(brute.game, RULES.tick)
+    expect(smash.bots[0].ai.mode).toBe('smash')
+    expect(smash.player.health).toBeLessThan(claw.player.health)
+    expect(smash.bots[0].ai.specialCooldown).toBeGreaterThan(0)
+
+    const assassin = prepare('assassin', 90)
+    const dash = stepGame(assassin.game, RULES.tick)
+    expect(dash.bots[0].ai.mode).toBe('dash')
+    expect(Math.hypot(dash.bots[0].x - 100, dash.bots[0].y - 100)).toBeLessThan(10)
+
+    const boss = prepare('boss', 130)
+    const bolt = stepGame(boss.game, RULES.tick)
+    expect(bolt.projectiles[0].kind).toBe('dark')
+  })
+
+  it('awards per-demon XP and score once, and records death without further attacks', () => {
+    const game = createGame({ seed: 67, waves: true })
+    const bot = game.bots[0]
+    bot.health = 1; bot.ai.facing = Math.atan2(game.player.y - bot.y, game.player.x - bot.x)
+    const killed = stepGame(game, RULES.tick, { shoot: true, shotHitId: bot.id })
+    expect(killed.wave.earnedScore).toBe(ENEMY_CLASSES.runner.rewardScore)
+    expect(killed.wave.earnedXp).toBe(ENEMY_CLASSES.runner.rewardXp)
+    expect(Number.isFinite(killed.bots[0].deadAt)).toBe(true)
+    const repeated = stepGame(killed, RULES.tick)
+    expect(repeated.player.kills).toBe(1)
+    expect(repeated.bots[0].shots).toBe(0)
   })
 })

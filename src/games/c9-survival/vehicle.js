@@ -65,7 +65,7 @@ export function updateJeep(jeep, input = {}, dt = 0) {
     else if (!throttle) jeep.speed = approach(jeep.speed, 0, JEEP.drag * step)
     else if (jeep.speed * throttle < 0) jeep.speed = approach(jeep.speed, 0, JEEP.brake * Math.abs(throttle) * step)
     else jeep.speed = clamp(jeep.speed + throttle * JEEP.acceleration * step, -JEEP.maxReverseSpeed, JEEP.maxSpeed)
-    const heading = jeep.heading + steer * JEEP.turnSpeed * clamp(jeep.speed / JEEP.maxReverseSpeed, -1, 1) * step
+    const heading = jeep.heading - steer * JEEP.turnSpeed * clamp(jeep.speed / JEEP.maxReverseSpeed, -1, 1) * step
     const x = jeep.x + Math.sin(heading) * jeep.speed * step
     const y = jeep.y + Math.cos(heading) * jeep.speed * step
     if (blocked(x, y, JEEP.radius)) { jeep.speed = 0; break }
